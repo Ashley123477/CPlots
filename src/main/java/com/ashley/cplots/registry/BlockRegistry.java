@@ -1,0 +1,42 @@
+package com.ashley.cplots.registry;
+
+import com.ashley.cplots.block.MineGeneratorBlock;
+import com.ashley.cplots.main.CPlots;
+import com.ashley.cplots.main.CPlotsRef;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+import java.util.function.Supplier;
+
+public class BlockRegistry {
+
+    // Create a DeferredRegister for Blocks
+    public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, CPlotsRef.MODID);
+
+    // Create a DeferredRegister for Items (for BlockItems)
+    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CPlotsRef.MODID);
+
+    // Register blocks
+    //public static final RegistryObject<Block> REGION_PROJECTOR = registerBlockWithItem("region_projector", BlockRegionProtector::new);
+    //public static final RegistryObject<Block> RENT_ACCEPTOR = registerBlockWithItem("rent_acceptor", BlockRentAcceptor::new);
+    public static final RegistryObject<Block> MINE_GENERATOR = registerBlockWithItem("mine_generator", MineGeneratorBlock::new);
+
+    private static <T extends Block> RegistryObject<T> registerBlockWithItem(String name, Supplier<T> block) {
+        RegistryObject<T> registeredBlock = BLOCKS.register(name, block);
+        CPlots.LOGGER.info("Registering BlockItem for: " + name);
+        ITEMS.register(name, () -> new BlockItem(registeredBlock.get(), new Item.Properties())); // Specify the creative tab
+        return registeredBlock;
+    }
+
+
+
+    private static <T extends Block> RegistryObject<T> registerBlockWithCustomItem(String name, Supplier<T> blockSupplier, Supplier<Item> itemSupplier) {
+        RegistryObject<T> block = BLOCKS.register(name, blockSupplier); // Register the block
+        ITEMS.register(name, () -> itemSupplier.get()); // Register the custom item
+        return block;
+    }
+}

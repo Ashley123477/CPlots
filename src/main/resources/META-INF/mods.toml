@@ -1,0 +1,25 @@
+
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "ARR"
+
+[[mods]]
+modId = "cplots"
+version = "1.0.0"
+displayName = "CPlots"
+authors = "Ashley, Src by Calemi"
+description = '''An addon mod for CEconomy that adds region based plots and renting.'''
+
+[[dependencies."cplots"]]
+modId = "forge" # Mandatory
+mandatory = true
+versionRange = "${forge_version_range}" #mandatory
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies."cplots"]]
+modId = "minecraft" # Mandatory
+mandatory = true
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "BOTH"

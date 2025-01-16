@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "cplots:block/mine_generator"
+    }
+  }
+}

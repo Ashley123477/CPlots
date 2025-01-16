@@ -1,0 +1,7 @@
+{
+  "parent": "block/cube_column",
+  "textures": {
+    "end": "cplots:block/unit_side",
+    "side": "cplots:block/mine_generator_side"
+  }
+}

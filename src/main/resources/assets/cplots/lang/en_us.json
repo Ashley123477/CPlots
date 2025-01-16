@@ -1,0 +1,14 @@
+{
+  "itemGroup.cplots.tabMain": "CPlots",
+
+  "block.cplots.mine_generator": "Mine Generator",
+
+  "screen.regionprotector.txt.regionoffset": "Region Offset",
+  "screen.regionprotector.txt.regionsize": "Region Size",
+  "screen.regionprotector.btn.true": "True",
+  "screen.regionprotector.btn.false": "False",
+
+  "screen.minegenerator.txt.outerlayer": "Outer Layer",
+
+  "container.mine_generator": "Mine Generator"
+}
