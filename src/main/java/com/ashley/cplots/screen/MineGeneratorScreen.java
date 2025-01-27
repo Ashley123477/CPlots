@@ -14,7 +14,7 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public class MineGeneratorScreen extends AbstractContainerScreen<MineGeneratorMenu> {
 
-    private static final ResourceLocation TEXTURE = new ResourceLocation(CPlotsRef.MODID, "textures/gui/mine_generator.png");
+    private static final ResourceLocation TEXTURE = new ResourceLocation(CPlotsRef.MOD_ID, "textures/gui/mine_generator.png");
 
     public MineGeneratorScreen(MineGeneratorMenu menu, Inventory playerInv, Component title) {
         super(menu, playerInv, title);

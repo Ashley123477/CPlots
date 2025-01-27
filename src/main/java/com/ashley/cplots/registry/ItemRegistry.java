@@ -12,7 +12,7 @@ import com.ashley.cplots.main.CPlots;
 public class ItemRegistry {
 
     // Create a DeferredRegister for Items
-    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CPlotsRef.MODID);
+    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CPlotsRef.MOD_ID);
 
     // Placeholder item
     public static final RegistryObject<Item> PLACEHOLDER = ITEMS.register("placeholder",

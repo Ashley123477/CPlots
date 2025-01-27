@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "cplots:block/region_protector"
+    }
+  }
+}

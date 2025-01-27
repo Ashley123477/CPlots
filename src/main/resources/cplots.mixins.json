@@ -2,8 +2,9 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.ashley.cplots.mixin",
-  "compatibilityLevel": "JAVA_8",
+  "compatibilityLevel": "JAVA_17",
   "refmap": "cplots.refmap.json",
+  "plugin": "com.ashley.cplots.mixin.CPlotsMixinPlugin",
   "mixins": [
   ],
   "client": [

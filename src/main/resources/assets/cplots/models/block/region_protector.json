@@ -1,0 +1,7 @@
+{
+  "parent": "block/cube_column",
+  "textures": {
+    "end": "cplots:block/unit_side",
+    "side": "cplots:block/region_protector_side"
+  }
+}

@@ -1,6 +1,8 @@
 package com.ashley.cplots.registry;
 
 import com.ashley.cplots.block.MineGeneratorBlock;
+import com.ashley.cplots.block.RegionProtectorBlock;
+import com.ashley.cplots.block.RentAcceptorBlock;
 import com.ashley.cplots.main.CPlots;
 import com.ashley.cplots.main.CPlotsRef;
 import net.minecraft.world.item.BlockItem;
@@ -15,14 +17,14 @@ import java.util.function.Supplier;
 public class BlockRegistry {
 
     // Create a DeferredRegister for Blocks
-    public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, CPlotsRef.MODID);
+    public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, CPlotsRef.MOD_ID);
 
     // Create a DeferredRegister for Items (for BlockItems)
-    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CPlotsRef.MODID);
+    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, CPlotsRef.MOD_ID);
 
     // Register blocks
-    //public static final RegistryObject<Block> REGION_PROJECTOR = registerBlockWithItem("region_projector", BlockRegionProtector::new);
-    //public static final RegistryObject<Block> RENT_ACCEPTOR = registerBlockWithItem("rent_acceptor", BlockRentAcceptor::new);
+    public static final RegistryObject<Block> REGION_PROTECTOR = registerBlockWithItem("region_protector", RegionProtectorBlock::new);
+    public static final RegistryObject<Block> RENT_ACCEPTOR = registerBlockWithItem("rent_acceptor", RentAcceptorBlock::new);
     public static final RegistryObject<Block> MINE_GENERATOR = registerBlockWithItem("mine_generator", MineGeneratorBlock::new);
 
     private static <T extends Block> RegistryObject<T> registerBlockWithItem(String name, Supplier<T> block) {

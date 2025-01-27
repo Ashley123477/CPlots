@@ -14,9 +14,9 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
-public abstract class BlockEntityContainerBase extends BlockEntity implements Container, MenuProvider, Nameable {
+public abstract class BlockEntityContainerBase extends BlockEntityBase implements Container, MenuProvider, Nameable {
 
-    protected NonNullList<ItemStack> items;
+    public NonNullList<ItemStack> items;
 
     public BlockEntityContainerBase(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -24,6 +24,15 @@ public abstract class BlockEntityContainerBase extends BlockEntity implements Co
     }
 
     protected abstract Component getDefaultName();
+
+    public NonNullList<ItemStack> getItems() {
+        return items;
+    }
+
+    public BlockPos getBlockPosLocation() {
+        return this.worldPosition;
+    }
+
 
     @Override
     public Component getName() {

@@ -1,4 +1,4 @@
-package com.ashley.cplots.api.util;
+package com.ashley.cplots.api.util.helper;
 
 import com.calemi.ccore.api.general.SoundProfile;
 import com.calemi.ccore.api.general.helper.SoundHelper;

@@ -6,6 +6,7 @@ import com.ashley.cplots.main.CPlotsRef;
 import com.ashley.cplots.registry.BlockRegistry;
 import com.ashley.cplots.registry.ItemRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
@@ -14,7 +15,9 @@ import net.minecraftforge.registries.RegistryObject;
 
 
 public class CPTab {
-    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS = DeferredRegister.create(BuiltInRegistries.CREATIVE_MODE_TAB.key(), CPlotsRef.MODID);
+    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
+            DeferredRegister.create(BuiltInRegistries.CREATIVE_MODE_TAB.key(), CPlotsRef.MOD_ID);
+
 
     public static final RegistryObject<CreativeModeTab> TAB_MAIN = CREATIVE_TABS.register("tab_main", () -> CreativeModeTab.builder()
             .icon(() -> new ItemStack(BlockRegistry.MINE_GENERATOR.get())) // Tab icon
