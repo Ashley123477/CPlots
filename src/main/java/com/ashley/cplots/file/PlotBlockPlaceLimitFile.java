@@ -20,11 +20,22 @@ public class PlotBlockPlaceLimitFile {
      * Initializes the block place limit file by reading or creating it with default entries.
      */
     public static void init() {
-        list = FileHelper.readFileOrCreate(
+        list = readCandidate();
+    }
+
+    /** Stage and validate the full placement configuration before a reload publishes anything. */
+    public static ArrayList<BlockPlaceLimitEntry> readCandidate() {
+        ArrayList<BlockPlaceLimitEntry> candidate = FileHelper.readFileOrCreate(
                 "PlotBlockPlaceLimit",
                 getDefaults(),
                 new TypeToken<ArrayList<BlockPlaceLimitEntry>>() {}
         );
+        for (BlockPlaceLimitEntry entry : candidate) {
+            ResourceLocation id = entry == null || entry.block == null ? null : ResourceLocation.tryParse(entry.block);
+            if (id == null || !BuiltInRegistries.BLOCK.containsKey(id) || entry.limit < 0 || entry.blockCountToIncreaseLimit < 0)
+                throw new IllegalArgumentException("Invalid block placement limit");
+        }
+        return candidate;
     }
 
     /**
@@ -82,7 +93,7 @@ public class PlotBlockPlaceLimitFile {
          */
         public Block getBlock() {
             try {
-                ResourceLocation blockId = new ResourceLocation(block); // Parse the registry name
+                ResourceLocation blockId = ResourceLocation.parse(block); // Parse the registry name
                 return BuiltInRegistries.BLOCK.getOptional(blockId).orElse(Blocks.AIR); // Safely get the block or default to AIR
             } catch (Exception e) {
                 return Blocks.AIR; // Return AIR if any error occurs
@@ -95,11 +106,15 @@ public class PlotBlockPlaceLimitFile {
          * @param plotSize The size of the plot.
          * @return The adjusted placement limit.
          */
-        public int getLimit(int plotSize) {
+        public long getLimit(long plotSize) {
+            if (plotSize < 0) throw new IllegalArgumentException("Plot volume cannot be negative");
             if (blockCountToIncreaseLimit <= 0) {
                 return limit;
             }
-            return limit + Math.round((float) plotSize / blockCountToIncreaseLimit);
+            long extra = plotSize / blockCountToIncreaseLimit;
+            if (plotSize % blockCountToIncreaseLimit >= (blockCountToIncreaseLimit + 1L) / 2) extra++;
+            try { return Math.addExact((long) limit, extra); }
+            catch (ArithmeticException overflow) { return Long.MAX_VALUE; }
         }
     }
 }

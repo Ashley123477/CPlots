@@ -2,7 +2,7 @@ package com.ashley.cplots.screen.menu;
 
 import com.ashley.cplots.block.entity.MineGeneratorBlockEntity;
 import com.ashley.cplots.registry.ScreenHandlerTypeRegistry;
-import com.calemi.ccore.api.menu.MenuBlockBase;
+import com.ashley.cplots.api.menu.MenuBlockBase;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
@@ -16,7 +16,9 @@ public class MineGeneratorMenu extends MenuBlockBase {
         // Add slots for the Mine Generator inventory
         for (int rowY = 0; rowY < 3; ++rowY) {
             for (int rowX = 0; rowX < 9; ++rowX) {
-                addSlot(new Slot(mineGenerator, rowX + rowY * 9, 8 + rowX * 18, rowY * 18 + 15));
+                addSlot(new Slot(mineGenerator, rowX + rowY * 9, 8 + rowX * 18, rowY * 18 + 15) {
+                    @Override public boolean mayPlace(net.minecraft.world.item.ItemStack stack) { return mineGenerator.canPlaceItem(getContainerSlot(), stack); }
+                });
             }
         }
 
@@ -44,5 +46,8 @@ public class MineGeneratorMenu extends MenuBlockBase {
     @Override
     public int getContainerSize() {
         return 27;
+    }
+    @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) {
+        return super.stillValid(player) && (player.level().isClientSide || com.ashley.cplots.packet.PacketAccess.isAdministrator(player));
     }
 }

@@ -19,6 +19,9 @@ public class RentAcceptorTypeHelper {
             return 0;
         }
 
-        return team.getRentAcceptorCountOfType(player.level(), rentType);
+        com.ashley.cplots.persistence.PersistentPlots.expireIfNeeded();
+        return com.ashley.cplots.persistence.PersistentPlots.active()
+                ? com.ashley.cplots.persistence.PersistentPlots.ledger().count(team.getId(), rentType)
+                : team.getRentAcceptorCountOfType(player.level(), rentType);
     }
 }

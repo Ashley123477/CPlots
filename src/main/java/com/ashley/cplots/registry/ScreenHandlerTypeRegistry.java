@@ -9,11 +9,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.extensions.IForgeMenuType;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.registries.RegistryObject;
+import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.neoforged.neoforge.registries.DeferredHolder;
 
 /**
  * Handles setting up the Menu Types for the mod.
@@ -21,18 +21,18 @@ import net.minecraftforge.registries.RegistryObject;
 public class ScreenHandlerTypeRegistry {
 
     // Deferred Register for MenuType (Screen Handlers)
-    public static final DeferredRegister<MenuType<?>> MENU_TYPES = DeferredRegister.create(ForgeRegistries.MENU_TYPES, CPlotsRef.MOD_ID);
+    public static final DeferredRegister<MenuType<?>> MENU_TYPES = DeferredRegister.create(BuiltInRegistries.MENU, CPlotsRef.MOD_ID);
 
     // MenuType registrations
-    public static final RegistryObject<MenuType<MineGeneratorMenu>> MINE_GENERATOR =
-            MENU_TYPES.register("mine_generator", () -> IForgeMenuType.create((windowId, inv, buf) -> {
+    public static final DeferredHolder<MenuType<?>, MenuType<MineGeneratorMenu>> MINE_GENERATOR =
+            MENU_TYPES.register("mine_generator", () -> IMenuTypeExtension.create((windowId, inv, buf) -> {
                 BlockPos pos = buf.readBlockPos();
                 return new MineGeneratorMenu(windowId, inv, pos);
             }));
 
 
-    public static final RegistryObject<MenuType<RentAcceptorMenu>> RENT_ACCEPTOR =
-            MENU_TYPES.register("rent_acceptor", () -> IForgeMenuType.create((windowId, inv, buf) -> {
+    public static final DeferredHolder<MenuType<?>, MenuType<RentAcceptorMenu>> RENT_ACCEPTOR =
+            MENU_TYPES.register("rent_acceptor", () -> IMenuTypeExtension.create((windowId, inv, buf) -> {
                 if (buf == null) {
                     throw new IllegalArgumentException("Received null FriendlyByteBuf in RentAcceptorMenu!");
                 }

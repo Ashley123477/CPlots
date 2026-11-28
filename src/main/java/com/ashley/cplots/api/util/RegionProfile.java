@@ -1,7 +1,7 @@
 package com.ashley.cplots.api.util;
 
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
-import com.calemi.ccore.api.general.Location;
+import com.ashley.cplots.api.Location;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
@@ -20,6 +20,7 @@ public class RegionProfile {
     private Location origin;
     private Location offset;
     private Location size;
+    private CompoundTag originalGeometry;
 
     private RegionRuleSet ruleSet;
     private RentAcceptorBlockEntity rentAcceptor;
@@ -41,6 +42,17 @@ public class RegionProfile {
 
     public int getPriority() {
         return priority;
+    }
+
+    public Location getOrigin() { return origin; }
+
+    public Level getLevel() { return level; }
+
+    public void bindLevel(Level level) {
+        this.level = level;
+        origin = new Location(level, origin.getBlockPos());
+        offset = new Location(level, offset.getBlockPos());
+        size = new Location(level, size.getBlockPos());
     }
 
     public void setPriority(int priority) {
@@ -138,13 +150,26 @@ public class RegionProfile {
 
 
     public boolean isInRegion(Entity entity) {
-        return getRegion().contains(entity.position());
+        return entity.level() == level && (global || getRegion().contains(entity.position()));
     }
 
     public void loadFromNBT(CompoundTag tag) {
 
-        offset = Location.readFromNBT(level, tag.getCompound("RegionOffset"));
-        size = Location.readFromNBT(level, tag.getCompound("RegionEdge"));
+        for (String field : new String[]{"RegionOffset", "RegionEdge"}) {
+            if (!tag.contains(field, net.minecraft.nbt.Tag.TAG_COMPOUND))
+                throw new IllegalStateException("Invalid persisted protector at " + origin + ": missing " + field + "; NBT=" + tag);
+            for (String axis : new String[]{"locX", "locY", "locZ"})
+                if (!tag.getCompound(field).contains(axis, net.minecraft.nbt.Tag.TAG_INT))
+                    throw new IllegalStateException("Invalid persisted protector at " + origin + ": " + field + "." + axis + " must be an integer; NBT=" + tag);
+        }
+
+        originalGeometry = tag.contains("CPlotsOriginalGeometry", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                ? tag.getCompound("CPlotsOriginalGeometry").copy() : null;
+
+        Location loadedOffset = Location.readFromNBT(level, tag.getCompound("RegionOffset"));
+        Location loadedSize = Location.readFromNBT(level, tag.getCompound("RegionEdge"));
+        if (loadedOffset != null) offset = loadedOffset;
+        if (loadedSize != null) size = loadedSize;
 
         priority = tag.getInt("Priority");
         global = tag.getBoolean("Global");
@@ -155,6 +180,8 @@ public class RegionProfile {
     }
 
     public void saveToNBT(CompoundTag tag) {
+
+        if (originalGeometry != null) tag.put("CPlotsOriginalGeometry", originalGeometry.copy());
 
         CompoundTag regionOffsetTag = new CompoundTag();
         offset.writeToNBT(regionOffsetTag);
@@ -172,8 +199,12 @@ public class RegionProfile {
         ruleSet.saveToNBT(tag);
     }
 
-    public enum Type {
+    public void preserveOriginalGeometry(CompoundTag tag) {
+        if (tag.contains("CPlotsOriginalGeometry", net.minecraft.nbt.Tag.TAG_COMPOUND))
+            originalGeometry = tag.getCompound("CPlotsOriginalGeometry").copy();
+    }
 
+    public enum Type {
         NONE(0, "none"),
         RESIDENTIAL(1, "residential"),
         COMMERCIAL(2, "commercial");

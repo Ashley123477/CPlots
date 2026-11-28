@@ -1,26 +1,27 @@
 package com.ashley.cplots.packet;
 
-import com.ashley.ceconomynextgen.api.currency.CurrencyHelper;
-import com.ashley.ceconomynextgen.item.WalletItem;
+import com.ashley.ceconomy.api.currency.CurrencyHelper;
+import com.ashley.ceconomy.item.WalletItem;
 import com.ashley.cplots.api.util.RegionRuleSet;
 import com.ashley.cplots.api.util.helper.RegionTeamHelper;
 import com.ashley.cplots.api.util.helper.RentAcceptorTypeHelper;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
+import com.ashley.cplots.client.SafeClientMessage;
 import com.ashley.cplots.file.RentAcceptorTypesFile;
 import com.ashley.cplots.team.RegionTeam;
-import com.calemi.ccore.api.general.Location;
+import com.ashley.cplots.api.Location;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.network.NetworkEvent;
+import com.ashley.cplots.packet.NetworkEvent;
 
 import java.util.function.Supplier;
 
 import static com.ashley.cplots.api.util.helper.TeamHelper.isFTBTeamsLoaded;
 
-public class RentAcceptorPacket {
+public class RentAcceptorPacket implements PlotPayload {
 
     private String command;
     private BlockPos pos;
@@ -69,8 +70,8 @@ public class RentAcceptorPacket {
         pos = new BlockPos(buf.readInt(), buf.readInt(), buf.readInt());
         maxRentTicks = buf.readFloat();
         costToFill = buf.readLong();
-        type = buf.readUtf(100).trim();
-        fileKey = buf.readUtf(100).trim();
+        type = buf.readUtf(com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH).trim();
+        fileKey = buf.readUtf(com.ashley.cplots.api.util.helper.PlotKey.MAX_LENGTH);
         ruleSetIndex = buf.readInt();
         ruleOverrideIndex = buf.readByte();
         autoResetPlot = buf.readBoolean();
@@ -84,8 +85,8 @@ public class RentAcceptorPacket {
         buf.writeInt(pos.getZ());
         buf.writeFloat(maxRentTicks);
         buf.writeLong(costToFill);
-        buf.writeUtf(type, 100);
-        buf.writeUtf(fileKey, 100);
+        buf.writeUtf(type, com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH);
+        buf.writeUtf(fileKey, com.ashley.cplots.api.util.helper.PlotKey.MAX_LENGTH);
         buf.writeInt(ruleSetIndex);
         buf.writeByte(ruleOverrideIndex);
         buf.writeBoolean(autoResetPlot);
@@ -97,6 +98,18 @@ public class RentAcceptorPacket {
         ctx.get().enqueueWork(() -> {
 
             ServerPlayer player = ctx.get().getSender();
+
+            if (!PacketAccess.nearby(player, pos) || player.isSpectator()) return;
+            if (!java.util.Set.of("syncoptions","syncrule","syncautoplotreset","payrent","stoprent","loadplot").contains(command.toLowerCase(java.util.Locale.ROOT))) return;
+            boolean adminCommand = command.equalsIgnoreCase("syncoptions") || command.equalsIgnoreCase("syncrule")
+                    || command.equalsIgnoreCase("syncautoplotreset") || command.equalsIgnoreCase("loadplot");
+            if (adminCommand && !PacketAccess.administrator(player,pos)) return;
+            if (command.equalsIgnoreCase("syncrule") && !PacketAccess.validRule(ruleSetIndex, ruleOverrideIndex)) return;
+            if (command.equalsIgnoreCase("syncoptions") && (!com.ashley.cplots.api.util.helper.RentDuration.validHours(maxRentTicks)
+                    || costToFill < 0 || plotResetTimeSeconds < 0
+                    || !com.ashley.cplots.api.util.helper.PlotKey.validReference(fileKey)
+                    || RentAcceptorTypesFile.list.keySet().stream().noneMatch(t -> t.equalsIgnoreCase(type))
+                    || !fileKey.isEmpty() && !com.ashley.cplots.file.PlotsFile.list.containsKey(fileKey))) return;
 
             if (player != null) {
 
@@ -110,7 +123,7 @@ public class RentAcceptorPacket {
                     if (command.equalsIgnoreCase("syncoptions")) {
                         rentAcceptor.maxRentHours = maxRentTicks;
                         rentAcceptor.costToFillRentTime = costToFill;
-                        rentAcceptor.rentType = type;
+                        rentAcceptor.rentType = RentAcceptorTypesFile.canonicalType(type);
                         rentAcceptor.fileKey = fileKey;
                         rentAcceptor.plotResetTimeSeconds = plotResetTimeSeconds;
                     }
@@ -122,138 +135,23 @@ public class RentAcceptorPacket {
 
                     else if (command.equalsIgnoreCase("payrent")) {
 
-                        //TEAM CHECK
-                        ClientRentAcceptorWarningPacket.send(player, "");
-                        if (RegionTeamHelper.getTeam(player) == null) {
-                            if (isFTBTeamsLoaded()) {
-                                ClientRentAcceptorWarningPacket.send(player, "You need to create a FTBTeams party first!");
-                            } else {
-                                ClientRentAcceptorWarningPacket.send(player, "You need to create a team first!");
-                                ClientRentAcceptorWarningPacket.send(player, "Use: /cplots team create <teamname>");
-                            }
-                            return;
-                        }
-
-                        if (residentTeam != null) {
-
-                            if (!RegionTeamHelper.getTeam(player).equals(residentTeam) && !player.isCreative()) {
-                                ClientRentAcceptorWarningPacket.send(player, "You are not a member of the team!");
-                                return;
-                            }
-                        }
-
-                        //TYPE LIMIT CHECK
-
-                        int rentTypeCount = RentAcceptorTypeHelper.calculateRentTypeCount(player, rentAcceptor.rentType);
-                        int rentTypeLimit = RentAcceptorTypesFile.getLimit(rentAcceptor.rentType);
-
-                        if (rentAcceptor.getResidentTeam() == null) {
-
-                            if (rentTypeCount >= rentTypeLimit) {
-                                ClientRentAcceptorWarningPacket.send(player, "You have reached your limit for this rent type!");
-                                ClientRentAcceptorWarningPacket.send(player, "Limit for [" + rentAcceptor.rentType + "] is " + rentTypeLimit);
-                                return;
-                            }
-                        }
-
-                        //MONEY CHECK
-
-                        ItemStack walletStack = CurrencyHelper.getCurrentWallet(player);
-                        boolean usingWallet = false;
-                        long currencyAmount = 0;
-
-                        // If no resident team exists, the bank cannot be used, so ensure the player has a wallet
-                        if (rentAcceptor.getResidentTeam() == null) {
-                            if (walletStack.isEmpty()) {
-                                ClientRentAcceptorWarningPacket.send(player, "No Wallet found, initial payment must be from the wallet.");
-                                return;
-                            }
-
-                            // Read currency from the wallet
-                            if (walletStack.getItem() instanceof WalletItem wallet) {
-                                currencyAmount = CurrencyHelper.readFromNBT(walletStack.getOrCreateTag());
-                                usingWallet = true;
-                            } else {
-                                ClientRentAcceptorWarningPacket.send(player, "Invalid wallet item!");
-                                return;
-                            }
-                        } else {
-                            // Resident team exists, prioritize wallet first
-                            if (!walletStack.isEmpty() && walletStack.getItem() instanceof WalletItem wallet) {
-                                currencyAmount = CurrencyHelper.readFromNBT(walletStack.getOrCreateTag());
-                                usingWallet = true;
-                            }
-
-                            // If wallet funds are insufficient, check the bank
-                            if (currencyAmount < rentAcceptor.getCostToRefillRentTime() && rentAcceptor.getBank() != null && rentAcceptor.getBank().getCurrencyInventory() != null) {
-                                currencyAmount += rentAcceptor.getBank().getCurrencyInventory().getCurrency();
-                            }
-
-                            if (currencyAmount == 0) {
-                                boolean hasWallet = !walletStack.isEmpty();
-                                boolean hasBank = rentAcceptor.getBank() != null && rentAcceptor.getBank().getCurrencyInventory() != null;
-
-                                if (hasWallet && hasBank) {
-                                    // Wallet and bank are available but don't have enough funds
-                                    ClientRentAcceptorWarningPacket.send(player, "Could not find sufficient funds in Wallet or connected Bank!");
-                                } else if (hasWallet) {
-                                    // Wallet is present but no bank connected
-                                    ClientRentAcceptorWarningPacket.send(player, "Could not find sufficient funds in Wallet!");
-                                } else if (hasBank) {
-                                    // Bank is connected but no wallet found
-                                    ClientRentAcceptorWarningPacket.send(player, "No Wallet found! Could not find sufficient funds in connected Bank.");
-                                } else {
-                                    // No wallet and no bank connected
-                                    ClientRentAcceptorWarningPacket.send(player, "No Wallet found and no Bank connected!");
-                                }
-                                return;
-                            }
-
-                        }
-
-                        long refillCost = rentAcceptor.getCostToRefillRentTime();
-
-                        // Check if the player has enough money
-                        if (currencyAmount < refillCost) {
-                            ClientRentAcceptorWarningPacket.send(player, "You do not have enough money!");
-                            return;
-                        }
-
-                        // Process the payment - prioritize wallet, then fallback to bank
-                        if (usingWallet && walletStack.getItem() instanceof WalletItem) {
-                            long walletCurrency = CurrencyHelper.readFromNBT(walletStack.getOrCreateTag());
-
-                            if (walletCurrency >= refillCost) {
-                                // Deduct from wallet
-                                CurrencyHelper.writeToNBT(walletStack.getOrCreateTag(), walletCurrency - refillCost);
-                            } else if (rentAcceptor.getBank() != null) {
-                                // Deduct remaining from bank if wallet doesn't have enough
-                                rentAcceptor.getBank().getCurrencyInventory().withdrawCurrency(refillCost - walletCurrency);
-                                CurrencyHelper.writeToNBT(walletStack.getOrCreateTag(), 0);
-                            }
-                        } else if (rentAcceptor.getBank() != null) {
-                            // Deduct from the bank as a last resort
-                            rentAcceptor.getBank().getCurrencyInventory().withdrawCurrency(refillCost);
-                        }
-
-                        // Finalize the rent process
-                        rentAcceptor.refillRentTime();
-                        rentAcceptor.setResidentTeam(RegionTeamHelper.getTeam(player));
-                        rentAcceptor.applySecurityProfile(player);
+                        String error = com.ashley.cplots.api.util.helper.RentPayments.pay(player, rentAcceptor);
+                        if (error != null) SafeClientMessage.send(player, error);
+                        return; // Payment commits its own ledger/view updates, including failure rollback.
                     }
-
                     else if (command.equalsIgnoreCase("stoprent")) {
+                        if (residentTeam == null && !PacketAccess.isAdministrator(player)) return;
 
-                        if (residentTeam != null && !player.isCreative()) {
+                        if (residentTeam != null && !PacketAccess.isAdministrator(player)) {
 
-                            if (!RegionTeamHelper.getTeam(player).equals(residentTeam)) {
-                                ClientRentAcceptorWarningPacket.send(player, "You are not a member of the team!");
+                            if (!residentTeam.isMember(player)) {
+                                SafeClientMessage.send(player, "You are not a member of the team!");
 
                                 return;
                             }
 
-                            if (!residentTeam.isOwner(player)) {
-                                ClientRentAcceptorWarningPacket.send(player, "Only officers can stop rent!");
+                            if (!residentTeam.isOfficer(player)) {
+                                SafeClientMessage.send(player, "Only officers can stop rent!");
                                 return;
                             }
                         }
@@ -267,10 +165,11 @@ public class RentAcceptorPacket {
 
                     else if (command.equalsIgnoreCase("loadplot")) {
 
-                        if (rentAcceptor.regionProtector != null) {
-                            rentAcceptor.isPlotReset = true;
-                            rentAcceptor.lastRentDepleteTimeSeconds = Integer.MAX_VALUE;
-                            rentAcceptor.regionProtector.loadPlot((ServerLevel) player.level());
+                        if (rentAcceptor.regionProtector != null && PacketAccess.isAdministrator(player)) {
+                            if (rentAcceptor.regionProtector.loadPlot((ServerLevel) player.level(), player)) rentAcceptor.isPlotReset = true;
+                        } else if (rentAcceptor.regionProtector == null) {
+                            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Plot operation failed: No Region Protector is linked to this Rent Acceptor.")
+                                    .withStyle(net.minecraft.ChatFormatting.RED));
                         }
                     }
 

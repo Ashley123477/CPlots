@@ -2,109 +2,91 @@ package com.ashley.cplots.client;
 
 import com.ashley.cplots.api.util.RegionProfile;
 import com.ashley.cplots.api.util.RegionRuleSet;
-import com.ashley.cplots.block.entity.RegionProtectorBlockEntity;
-import com.calemi.ccore.api.general.Location;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.ashley.cplots.config.CPlotsConfig;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
-import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
-import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
-@OnlyIn(Dist.CLIENT)
-public class RegionProtectorRender implements BlockEntityRenderer<RegionProtectorBlockEntity> {
+/** World overlay: independent of protector chunk/section camera culling. */
+@EventBusSubscriber(modid = "cplots", value = Dist.CLIENT)
+public final class RegionProtectorRender {
+    @SubscribeEvent
+    public static void render(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
+        var mc = Minecraft.getInstance();
+        var level = mc.level;
+        var profiles = ClientRegionProfiles.CACHE.values(level);
+        if (level == null || !BoundaryVisibility.enabled(CPlotsConfig.CLIENT.showPlotBoundaries.get(),
+                mc.getEntityRenderDispatcher().shouldRenderHitBoxes(), mc.player != null)) return;
 
-    public RegionProtectorRender(BlockEntityRendererProvider.Context context) {}
-
-    @Override
-    public void render(RegionProtectorBlockEntity regionProtector, float partialTicks, PoseStack poseStack, MultiBufferSource buffer, int packedLight, int packedOverlay) {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-
-        if (mc.getEntityRenderDispatcher().shouldRenderHitBoxes() && regionProtector != null) {
-            RegionProfile profile = regionProtector.profile;
-
-            // Check for valid profile offsets and sizes
-            if (profile.getOffset() != null && profile.getSize() != null) {
-                if (profile.isGlobal()) return;
-
-                Vec3 color = determineColor(profile);
-
-                VertexConsumer vertexConsumer = buffer.getBuffer(RenderType.lines());
-
-                // Convert Location to BlockPos
-                BlockPos offset = toBlockPos(profile.getOffset());
-                BlockPos size = toBlockPos(profile.getSize());
-
-                if (profile.getType() != RegionProfile.Type.NONE || player.isCreative() || player.isSpectator()) {
-                    renderBox(poseStack, vertexConsumer, offset, size, color);
+        Vec3 camera = event.getCamera().getPosition();
+        int chunks = BoundaryVisibility.distanceChunks(CPlotsConfig.CLIENT.boundaryDistance.get(),
+                mc.options.getEffectiveRenderDistance());
+        var pose = event.getPoseStack();
+        var buffers = mc.renderBuffers().bufferSource();
+        pose.pushPose();
+        pose.translate(-camera.x, -camera.y, -camera.z);
+        boolean drew = false;
+        try {
+            for (var protector : profiles) {
+                if (protector.isRemoved() || protector.getLevel() != level) continue;
+                var profile = protector.profile;
+                if (profile.getLevel() != level || profile.getOffset() == null || profile.getSize() == null
+                        || profile.isGlobal()) continue;
+                AABB bounds = profile.getRegion();
+                Vec3 color = null;
+                if (BoundaryVisibility.showRegion(false, profile.getType() != RegionProfile.Type.NONE,
+                        mc.player.isCreative(), mc.player.isSpectator())
+                        && BoundaryVisibility.withinDistance(bounds, camera, chunks)
+                        && event.getFrustum().isVisible(bounds)) {
+                    color = determineColor(profile);
+                    LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), bounds,
+                            (float) color.x, (float) color.y, (float) color.z, 1.0F);
+                    drew = true;
                 }
-
-                if (player.isSpectator()) {
-                    renderSpectatorBox(poseStack, vertexConsumer, color);
+                // Preserve the separate spectator marker; it has its own bounds/distance.
+                if (mc.player.isSpectator()) {
+                    AABB marker = new AABB(protector.getBlockPos());
+                    if (BoundaryVisibility.withinDistance(marker, camera, chunks) && event.getFrustum().isVisible(marker)) {
+                        if (color == null) color = determineColor(profile);
+                        LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), marker,
+                                (float) color.x, (float) color.y, (float) color.z, 1.0F);
+                        drew = true;
+                    }
                 }
             }
+            if (drew) buffers.endBatch(RenderType.lines());
+        } finally {
+            pose.popPose();
         }
     }
 
-    private BlockPos toBlockPos(Location location) {
-        return new BlockPos(location.getX(), location.getY(), location.getZ());
-    }
-
-
-    private Vec3 determineColor(RegionProfile profile) {
-        // Determine the color based on profile type and rules
+    public static Vec3 determineColor(RegionProfile profile) {
         Vec3 color = new Vec3(1, 1, 1);
-
-        if (profile.getRuleSet().ruleSets[5] == RegionRuleSet.RuleOverrideType.ALLOW) {
-            color = new Vec3(1, 0, 0);
-        } else if (profile.getType() == RegionProfile.Type.RESIDENTIAL) {
-            color = new Vec3(0, 1, 0);
-        } else if (profile.getType() == RegionProfile.Type.COMMERCIAL) {
-            color = new Vec3(0, 0, 1);
-        }
-
-        if (profile.getRentAcceptor() != null && profile.getRentAcceptor().getRemainingRentSeconds() > 0) {
+        if (profile.getRuleSet().ruleSets[5] == RegionRuleSet.RuleOverrideType.ALLOW) color = new Vec3(1, 0, 0);
+        else if (profile.getType() == RegionProfile.Type.RESIDENTIAL) color = new Vec3(0, 1, 0);
+        else if (profile.getType() == RegionProfile.Type.COMMERCIAL) color = new Vec3(0, 0, 1);
+        if (profile.getRentAcceptor() != null && profile.getRentAcceptor().getRemainingRentSeconds() > 0)
             color = color.multiply(0.4F, 0.4F, 0.4F);
-        }
-
         return color;
     }
 
-    private void renderBox(PoseStack poseStack, VertexConsumer vertexConsumer, BlockPos offset, BlockPos size, Vec3 color) {
-        // Render the main box
-        LevelRenderer.renderLineBox(poseStack, vertexConsumer,
-                offset.getX(), offset.getY(), offset.getZ(),
-                offset.getX() + size.getX(), offset.getY() + size.getY(), offset.getZ() + size.getZ(),
-                (float) color.x, (float) color.y, (float) color.z, 1.0F);
+    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
+        ClientRegionProfiles.CACHE.bind(Minecraft.getInstance().level);
     }
-
-    private void renderSpectatorBox(PoseStack poseStack, VertexConsumer vertexConsumer, Vec3 color) {
-        // Render a simple box for spectators
-        LevelRenderer.renderLineBox(poseStack, vertexConsumer,
-                0, 0, 0, 1, 1, 1,
-                (float) color.x, (float) color.y, (float) color.z, 1.0F);
+    @SubscribeEvent public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) ClientRegionProfiles.CACHE.clear((net.minecraft.world.level.Level) event.getLevel());
     }
-
-    @Override
-    public boolean shouldRender(RegionProtectorBlockEntity regionProtector, Vec3 cameraPos) {
-        return true;
-    }
-
-    @Override
-    public boolean shouldRenderOffScreen(RegionProtectorBlockEntity regionProtector) {
-        return true;
-    }
-
-    @Override
-    public int getViewDistance() {
-        return 64; // Default render distance in blocks
+    @SubscribeEvent public static void disconnect(ClientPlayerNetworkEvent.LoggingOut event) {
+        ClientRegionProfiles.CACHE.clear();
     }
 }

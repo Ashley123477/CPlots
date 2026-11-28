@@ -3,23 +3,23 @@ package com.ashley.cplots.event;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
 import com.ashley.cplots.file.RegionTeamsFile;
 import com.ashley.cplots.team.RegionTeam;
-import com.calemi.ccore.api.general.Location;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import com.ashley.cplots.api.Location;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
 
 public class RegionTeamRentAcceptorsCleanEvents {
 
     @SubscribeEvent
-    public void onWorldTick(TickEvent.LevelTickEvent event) {
-        if (event.level.isClientSide()) {
+    public void onWorldTick(LevelTickEvent.Post event) {
+        if (event.getLevel().isClientSide()) {
             return;
         }
 
-        if (event.level.getGameTime() % 20 == 0) {
+        if (event.getLevel().getGameTime() % 20 == 0) {
 
             for (RegionTeam team : RegionTeamsFile.teams) {
                 if (team == null) {
-                    System.out.println("[ERROR] Found null RegionTeam during tick event.");
                     continue; // Skip null teams
                 }
 
@@ -28,7 +28,8 @@ public class RegionTeamRentAcceptorsCleanEvents {
                 }
 
                 for (RegionTeam.RentAcceptorPos pos : team.getOwnedRentAcceptorPositions()) {
-                    Location location = pos.getLocation(event.level);
+                    if (!pos.matchesDimension(event.getLevel())) continue;
+                    Location location = pos.getLocation(event.getLevel());
 
                     if (location.getLevel().isLoaded(location.getBlockPos())) {
 

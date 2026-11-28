@@ -1,14 +1,16 @@
 package com.ashley.cplots.block;
 
-import com.ashley.ceconomynextgen.api.currency.CurrencyHelper;
+import com.ashley.ceconomy.api.currency.CurrencyHelper;
 import com.ashley.cplots.api.util.BlockEntityContainerBase;
+import com.ashley.cplots.api.util.helper.ClientUtils;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
+import com.ashley.cplots.client.ClientBlockEventHandlers;
 import com.ashley.cplots.main.CPlots;
 import com.ashley.cplots.registry.BlockEntityRegistry;
 import com.ashley.cplots.screen.RentAcceptorScreenOptions;
 import com.ashley.cplots.team.RegionTeam;
-import com.calemi.ccore.api.general.Location;
-import com.calemi.ccore.api.general.helper.ItemHelper;
+import com.ashley.cplots.api.Location;
+import com.ashley.cplots.api.helper.ItemHelper;
 import dev.ftb.mods.ftbteams.api.FTBTeamsAPI;
 import dev.ftb.mods.ftbteams.api.TeamManager;
 import net.minecraft.ChatFormatting;
@@ -31,35 +33,45 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
-import net.minecraftforge.network.NetworkHooks;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+
 
 public class RentAcceptorBlock extends BaseEntityBlock {
+    @Override
+    protected com.mojang.serialization.MapCodec<? extends BaseEntityBlock> codec() { return com.mojang.serialization.MapCodec.unit(RentAcceptorBlock::new); }
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) { return handleUse(state, level, pos, player, InteractionHand.MAIN_HAND, hit); }
+    @Override
+    protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        return net.minecraft.world.ItemInteractionResult.valueOf(handleUse(state, level, pos, player, hand, hit).name());
+    }
 
     public RentAcceptorBlock() {
         super(Properties.of().mapColor(MapColor.STONE).sound(SoundType.WOOD).strength(-1.0F, 3600000.0F));
     }
 
-    @Override
-    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+    public InteractionResult handleUse(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+
+        if (player.isSpectator()) return InteractionResult.FAIL;
 
         Location location = new Location(level, pos);
 
         if (location.getBlockEntity() instanceof RentAcceptorBlockEntity rentAcceptor) {
 
-            if (player.isCreative()) {
+            if (com.ashley.cplots.packet.PacketAccess.isAdministrator(player)) {
                 if (player.isCrouching()) {
                     if (!level.isClientSide()) {
                         rentAcceptor.setChanged();
-                        NetworkHooks.openScreen((ServerPlayer) player, rentAcceptor, buf -> {
+                        ((ServerPlayer) player).openMenu(rentAcceptor, buf -> {
                             buf.writeBlockPos(pos);
                         });
                     }
                 } else {
                     if (level.isClientSide()) {
-                        openOptionsGui(player, hand, rentAcceptor);
+                        ClientUtils.runClient(() -> ClientBlockEventHandlers.openRentAcceptorGui(player, hand, rentAcceptor));
                     }
+
                 }
             } else {
                 if (!level.isClientSide()) {
@@ -69,7 +81,7 @@ public class RentAcceptorBlock extends BaseEntityBlock {
                             RegionTeam team = rentAcceptor.getResidentTeam();
                             if (team == null || team.isMember(player)) {
                                 rentAcceptor.setChanged();
-                                NetworkHooks.openScreen((ServerPlayer) player, rentAcceptor, buf -> {
+                                ((ServerPlayer) player).openMenu(rentAcceptor, buf -> {
                                     buf.writeBlockPos(pos);
                                 });
                             } else {
@@ -81,7 +93,7 @@ public class RentAcceptorBlock extends BaseEntityBlock {
                     } else {
                         // If FTBTeams is not loaded, just open the screen normally without team checks
                         rentAcceptor.setChanged();
-                        NetworkHooks.openScreen((ServerPlayer) player, rentAcceptor, buf -> {
+                        ((ServerPlayer) player).openMenu(rentAcceptor, buf -> {
                             buf.writeBlockPos(pos);
                         });
                     }
@@ -97,6 +109,7 @@ public class RentAcceptorBlock extends BaseEntityBlock {
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
 
         if (!state.is(newState.getBlock())) {
+            com.ashley.cplots.persistence.PersistentPlots.removeRent(level,pos);
 
             BlockEntity blockentity = level.getBlockEntity(pos);
 
@@ -104,17 +117,12 @@ public class RentAcceptorBlock extends BaseEntityBlock {
 
                 Location spawnLocation = new Location(level, pos);
                 for (ItemStack stack : blockEntity.getItems()) {
-                    ItemHelper.spawnStackAtLocation(spawnLocation, stack, 0); // 0 for default delay or specify delay as needed
+                    ItemHelper.spawnStackAtLocation(spawnLocation.getLevel(), spawnLocation, stack); // 0 for default delay or specify delay as needed
                 }
             }
 
             super.onRemove(state, level, pos, newState, isMoving);
         }
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private void openOptionsGui(Player player, InteractionHand hand, RentAcceptorBlockEntity rentAcceptor) {
-        Minecraft.getInstance().setScreen(new RentAcceptorScreenOptions(player, hand, rentAcceptor));
     }
 
     @Override

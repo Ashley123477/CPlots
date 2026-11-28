@@ -4,17 +4,17 @@ import com.ashley.cplots.api.util.RegionProfile;
 import com.ashley.cplots.api.util.RegionRuleSet;
 import com.ashley.cplots.block.entity.RegionProtectorBlockEntity;
 import com.ashley.cplots.main.CPlotsRef;
-import com.calemi.ccore.api.general.Location;
-import com.calemi.ccore.api.general.helper.LogHelper;
+import com.ashley.cplots.api.Location;
+import com.ashley.cplots.api.helper.LogHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
+import com.ashley.cplots.packet.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class RegionProtectorPacket {
+public class RegionProtectorPacket implements PlotPayload {
 
     private String command;
     private BlockPos pos;
@@ -43,15 +43,15 @@ public class RegionProtectorPacket {
     }
 
     public RegionProtectorPacket(String command, BlockPos pos, BlockPos regionOffset, BlockPos regionEdge) {
-        this(command, pos, regionOffset, regionEdge, 0, false, 0, 0, (byte)0, "");
+        this(command, pos, regionOffset, regionEdge, 0, false, 0, 0, (byte) 0, "");
     }
 
     public RegionProtectorPacket(String command, BlockPos pos, int priority) {
-        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, priority,  false, 0, 0, (byte)0, "");
+        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, priority, false, 0, 0, (byte) 0, "");
     }
 
     public RegionProtectorPacket(String command, BlockPos pos, boolean global, int regionTypeIndex) {
-        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0,  global, regionTypeIndex, 0, (byte)0, "");
+        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0, global, regionTypeIndex, 0, (byte) 0, "");
     }
 
     public RegionProtectorPacket(String command, BlockPos pos, int ruleSetIndex, byte ruleOverrideIndex) {
@@ -59,11 +59,11 @@ public class RegionProtectorPacket {
     }
 
     public RegionProtectorPacket(String command, BlockPos pos) {
-        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0, false, 0, 0, (byte)0, "");
+        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0, false, 0, 0, (byte) 0, "");
     }
 
     public RegionProtectorPacket(String command, BlockPos pos, String plotName) {
-        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0, false, 0, 0, (byte)0, plotName);
+        this(command, pos, BlockPos.ZERO, BlockPos.ZERO, 0, false, 0, 0, (byte) 0, plotName);
     }
 
     public RegionProtectorPacket(FriendlyByteBuf buf) {
@@ -79,7 +79,7 @@ public class RegionProtectorPacket {
         plotName = buf.readUtf(100).trim();
     }
 
-    public void toBytes (FriendlyByteBuf buf) {
+    public void toBytes(FriendlyByteBuf buf) {
         buf.writeUtf(command, 14);
         buf.writeInt(pos.getX());
         buf.writeInt(pos.getY());
@@ -98,57 +98,46 @@ public class RegionProtectorPacket {
         buf.writeUtf(plotName, 100);
     }
 
-    public void handle (Supplier<NetworkEvent.Context> ctx) {
+    public void handle(Supplier<NetworkEvent.Context> ctx) {
+        NetworkEvent.Context context = ctx.get();
+        ServerPlayer player = context.getSender();
 
-        ctx.get().enqueueWork(() -> {
+        if (player == null) {
+            context.setPacketHandled(true);
+            return;
+        }
 
-            ServerPlayer player = ctx.get().getSender();
+        context.enqueueWork(() -> {
+            if (!PacketAccess.administrator(player, pos)) return;
+            if (!java.util.Set.of("synclocations","syncpriority","syncglobal","syncregiontype","syncrule","saveplot","loadplot").contains(command.toLowerCase(java.util.Locale.ROOT))) return;
+            if (command.equalsIgnoreCase("synclocations") && !PacketAccess.validGeometry(player,pos,regionOffset,regionEdge)) return;
+            if (command.equalsIgnoreCase("syncregiontype") && (regionTypeIndex < 0 || regionTypeIndex > 2)) return;
+            if (command.equalsIgnoreCase("syncpriority") && (priority < -1_000_000 || priority > 1_000_000)) return;
+            if (command.equalsIgnoreCase("syncrule") && !PacketAccess.validRule(ruleSetIndex, ruleOverrideIndex)) return;
+            Location location = new Location(player.level(), pos);
 
-            if (player != null) {
-
-                Location location = new Location(player.level(), pos);
-
-                //Checks if the Tile Entity is a Region Protector.
-                if (location.getBlockEntity() instanceof RegionProtectorBlockEntity regionProtector) {
-
-                    //Handles syncing locations.
-                    if (command.equalsIgnoreCase("synclocations")) {
+            if (location.getBlockEntity() instanceof RegionProtectorBlockEntity regionProtector) {
+                switch (command.toLowerCase(java.util.Locale.ROOT)) {
+                    case "synclocations" -> {
                         regionProtector.profile.setOffset(new Location(player.level(), regionOffset));
                         regionProtector.profile.setSize(new Location(player.level(), regionEdge));
                     }
-
-                    //Handles syncing priority.
-                    else if (command.equalsIgnoreCase("syncpriority")) {
-                        regionProtector.profile.setPriority(priority);
-                    }
-
-                    else if (command.equalsIgnoreCase("syncglobal")) {
+                    case "syncpriority" -> regionProtector.profile.setPriority(priority);
+                    case "syncglobal" -> {
                         regionProtector.profile.setGlobal(global);
-                        LogHelper.log(CPlotsRef.MODNAME, global);
+                        LogHelper.log(CPlotsRef.MODNAME, "Global set to: " + global);
                     }
-
-                    else if (command.equalsIgnoreCase("syncregiontype")) {
-                        regionProtector.profile.setType(RegionProfile.Type.fromIndex(regionTypeIndex));
-                    }
-
-                    //Handles syncing rule.
-                    else if (command.equalsIgnoreCase("syncrule")) {
-                        regionProtector.profile.getRuleSet().ruleSets[ruleSetIndex] = RegionRuleSet.RuleOverrideType.fromIndex(ruleOverrideIndex);
-                    }
-
-                    else if (command.equalsIgnoreCase("saveplot")) {
-                        regionProtector.savePlot();
-                    }
-
-                    else if (command.equalsIgnoreCase("loadplot")) {
-                        regionProtector.loadPlot((ServerLevel) player.level());
-                    }
-
-                    regionProtector.markUpdated();
+                    case "syncregiontype" -> regionProtector.profile.setType(RegionProfile.Type.fromIndex(regionTypeIndex));
+                    case "syncrule" -> regionProtector.profile.getRuleSet().ruleSets[ruleSetIndex] = RegionRuleSet.RuleOverrideType.fromIndex(ruleOverrideIndex);
+                    case "saveplot" -> regionProtector.savePlot(player);
+                    case "loadplot" -> regionProtector.loadPlot((ServerLevel) player.level(), player);
+                    default -> LogHelper.log(CPlotsRef.MODNAME, "Unknown command: " + command);
                 }
+
+                regionProtector.markUpdated();
             }
         });
 
-        ctx.get().setPacketHandled(true);
+        context.setPacketHandled(true);
     }
 }

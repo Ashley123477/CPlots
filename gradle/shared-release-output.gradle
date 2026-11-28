@@ -1,0 +1,98 @@
+import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.*
+import org.gradle.api.tasks.bundling.Jar
+
+/** Publish a checked release without ever claiming the shared directory as one task's output. */
+abstract class PublishWorkspaceJar extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getStagedJar()
+    @Input abstract Property<String> getModId()
+    @OutputFile abstract RegularFileProperty getPublishedJar()
+    @Internal abstract DirectoryProperty getLegacyJarDirectory()
+
+    static void removeMatching(File directory, String prefix, File keep) {
+        if (!directory.isDirectory()) return
+        File parent = directory.canonicalFile
+        directory.listFiles()?.each { candidate ->
+            if (Files.isRegularFile(candidate.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                    candidate.canonicalFile.parentFile == parent &&
+                    candidate.name.startsWith(prefix) && candidate.name.endsWith('.jar') &&
+                    candidate.canonicalFile != keep.canonicalFile) {
+                Files.delete(candidate.toPath())
+            }
+        }
+    }
+
+    @TaskAction
+    void publish() {
+        String prefix = modId.get() + '-'
+        if (!(modId.get() ==~ /[a-z][a-z0-9_]{1,63}/))
+            throw new GradleException('Invalid mod ID for shared release cleanup')
+        File source = stagedJar.get().asFile.canonicalFile
+        File target = publishedJar.get().asFile.canonicalFile
+        if (!source.name.startsWith(prefix) || !source.name.endsWith('.jar') || source.name != target.name)
+            throw new GradleException("Unexpected release filename: ${source.name}")
+        Files.createDirectories(target.parentFile.toPath())
+        // Serialize publication for this mod only; other mods can build independently.
+        def lockPath = source.parentFile.toPath().resolve('.publish.lock')
+        FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).withCloseable { channel ->
+            channel.lock().withCloseable {
+                def temporary = Files.createTempFile(target.parentFile.toPath(), '.' + prefix, '.tmp')
+                try {
+                    Files.copy(source.toPath(), temporary, StandardCopyOption.REPLACE_EXISTING)
+                    if (Files.mismatch(source.toPath(), temporary) != -1L)
+                        throw new GradleException('Release copy verification failed')
+                    try {
+                        Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (AtomicMoveNotSupportedException ignored) {
+                        Files.move(temporary, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    Files.deleteIfExists(temporary)
+                }
+                PublishWorkspaceJar.removeMatching(target.parentFile, prefix, target)
+                PublishWorkspaceJar.removeMatching(source.parentFile, prefix, source)
+                PublishWorkspaceJar.removeMatching(legacyJarDirectory.get().asFile, prefix, target)
+            }
+        }
+        logger.lifecycle("Latest verified release: ${target}")
+    }
+}
+
+def sharedReleases = layout.projectDirectory.dir('../LATEST BUILT JARS')
+def releaseId = providers.gradleProperty('mod_id').get()
+def releaseTask = tasks.named(extensions.extraProperties.has('workspaceReleaseTask') ? workspaceReleaseTask : 'jar', Jar)
+
+// Classes/caches still use build/. All JAR intermediates live under the shared output folder.
+tasks.withType(Jar).configureEach {
+    destinationDirectory = sharedReleases.dir(".staging/${releaseId}/${name}")
+}
+
+def publishLatestJar = tasks.register('publishLatestJar', PublishWorkspaceJar) {
+    group = 'build'
+    description = 'Publishes the checked mod JAR to LATEST BUILT JARS and removes its previous versions.'
+    dependsOn releaseTask, tasks.named('check')
+    stagedJar = releaseTask.flatMap { it.archiveFile }
+    modId = releaseId
+    publishedJar = sharedReleases.file(releaseTask.flatMap { it.archiveFileName })
+    legacyJarDirectory = layout.buildDirectory.dir('libs')
+    // Also clean older releases placed in the shared folder between otherwise unchanged builds.
+    outputs.upToDateWhen { false }
+}
+
+tasks.named('build') { dependsOn publishLatestJar }
+if (extensions.extraProperties.has('workspacePublishAlias')) {
+    tasks.register(workspacePublishAlias) {
+        group = 'build'
+        description = 'Publishes the checked release using the shared workspace output convention.'
+        dependsOn publishLatestJar
+    }
+}

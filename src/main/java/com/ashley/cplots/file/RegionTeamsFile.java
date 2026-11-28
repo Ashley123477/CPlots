@@ -11,7 +11,7 @@ import java.util.UUID;
 public class RegionTeamsFile {
 
     private static final String FILE_NAME = "RegionTeams"; // Centralize the file name
-    public static ArrayList<RegionTeam> teams;
+    public static ArrayList<RegionTeam> teams = new ArrayList<>();
 
     /**
      * Initializes the teams list by reading from the file or creating a new list if the file does not exist.
@@ -27,16 +27,6 @@ public class RegionTeamsFile {
         if (teams == null) {
             teams = new ArrayList<>();
         }
-
-        // Filter out empty teams - to prevent saving empty teams (if needed)
-        List<RegionTeam> teamsToRemove = new ArrayList<>();
-        for (RegionTeam team : teams) {
-            if (team.getMembers().isEmpty()) {
-                teamsToRemove.add(team);
-            }
-        }
-
-        teams.removeAll(teamsToRemove);
 
         // Save the updated list to the file
         FileHelper.saveToFile(FILE_NAME, teams);

@@ -1,14 +1,13 @@
 package com.ashley.cplots.api.util;
 
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
-import com.ashley.cplots.screen.menu.RentAcceptorMenu;
-import com.calemi.ccore.api.blockentity.BaseContainerBlockEntity;
+import com.ashley.cplots.api.util.BlockEntityContainerBase;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 
-public class RentAcceptorWrapper extends BaseContainerBlockEntity {
+public class RentAcceptorWrapper extends BlockEntityContainerBase {
 
     private final RentAcceptorBlockEntity rentAcceptor;
 
@@ -18,7 +17,6 @@ public class RentAcceptorWrapper extends BaseContainerBlockEntity {
                 rentAcceptor != null ? rentAcceptor.getBlockState() : null);
 
         if (rentAcceptor == null) {
-            System.err.println("[ERROR] RentAcceptorBlockEntity is null in RentAcceptorWrapper constructor!");
             throw new IllegalArgumentException("RentAcceptorBlockEntity cannot be null");
         }
 
@@ -33,7 +31,7 @@ public class RentAcceptorWrapper extends BaseContainerBlockEntity {
 
     @Override
     public AbstractContainerMenu createMenu(int containerID, Inventory playerInv, Player player) {
-        return new RentAcceptorMenu(containerID, playerInv, rentAcceptor);
+        return rentAcceptor.createMenu(containerID, playerInv, player);
     }
 
     @Override

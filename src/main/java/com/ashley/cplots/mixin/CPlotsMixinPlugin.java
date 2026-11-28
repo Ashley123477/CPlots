@@ -1,8 +1,7 @@
 package com.ashley.cplots.mixin;
 
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.loading.LoadingModList;
 import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
@@ -23,9 +22,12 @@ public class CPlotsMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if(mixinClassName.equals("com.ashley.cplots.mixin.TaczBulletMixin") || mixinClassName.equals("com.ashley.cplots.mixin.TaczExplosionFireMixin")) {
+            return LoadingModList.get().getMods().stream().anyMatch(mod -> mod.getModId().equals("tacz"));
+        }
         // Only apply CorpseNBTMixin if the 'corpse' mod is loaded
         if (mixinClassName.equals("com.ashley.cplots.mixin.CorpseNBTMixin")) {
-            return ModList.get().isLoaded("corpse");
+            return LoadingModList.get().getMods().stream().anyMatch(mod -> mod.getModId().equals("corpse"));
         }
         return true;
     }

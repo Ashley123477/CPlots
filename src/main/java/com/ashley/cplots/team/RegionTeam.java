@@ -4,7 +4,7 @@ import com.ashley.cplots.api.util.helper.RegionTeamHelper;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
 import com.ashley.cplots.file.RegionTeamsFile;
 import com.ashley.cplots.main.CPlots;
-import com.calemi.ccore.api.general.Location;
+import com.ashley.cplots.api.Location;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
@@ -37,7 +37,6 @@ public final class RegionTeam {
                 .orElse(null);
 
         if (existingTeam != null) {
-            System.out.println("[DEBUG] Team with ID " + idToUse + " already exists. Skipping creation.");
             return existingTeam;
         }
 
@@ -52,7 +51,6 @@ public final class RegionTeam {
         }
 
         RegionTeamsFile.teams.add(team);
-        System.out.println("[DEBUG] Added new RegionTeam: " + name + " with ID " + team.getId());
         RegionTeamsFile.save();
 
         return team;
@@ -61,6 +59,7 @@ public final class RegionTeam {
     public void delete() {
         RegionTeamsFile.teams.remove(this);
         RegionTeamsFile.save();
+        com.ashley.cplots.persistence.PersistentPlots.expire();
     }
 
     public RegionTeamMember addMember(Player player) {
@@ -92,7 +91,9 @@ public final class RegionTeam {
             }
         }
 
+        if (memberToRemove == null) return;
         members.remove(memberToRemove);
+        if (members.isEmpty()) { delete(); return; }
 
         boolean foundOwner = false;
 
@@ -142,28 +143,45 @@ public final class RegionTeam {
         return false;
     }
 
+    public boolean isOfficer(Player player) {
+        if (isOwner(player)) return true;
+        if (com.ashley.cplots.api.util.helper.TeamHelper.isFTBTeamsLoaded()) {
+            var manager=dev.ftb.mods.ftbteams.api.FTBTeamsAPI.api().getManager();
+            var party=manager.getTeamByID(id).orElse(null);
+            return party!=null && party.getRankForPlayer(player.getUUID()).isAtLeast(dev.ftb.mods.ftbteams.api.TeamRank.OFFICER);
+        }
+        return false;
+    }
+
     public void changeOwner(Player newOwner) {
-        // Find the current owner in the team
-        RegionTeamMember currentOwner = members.stream()
-                .filter(member -> member.isOwner())
-                .findFirst()
-                .orElse(null);
+        changeOwner(newOwner.getUUID());
+    }
 
-        if (currentOwner != null) {
-            currentOwner.setOwnerStatus(false); // Remove the owner status from the current owner
+    public void changeOwner(UUID newOwner) {
+        if (members.stream().noneMatch(member -> member.getID().equals(newOwner))) return;
+        members.forEach(member -> member.setOwnerStatus(member.getID().equals(newOwner)));
+        RegionTeamsFile.save();
+    }
+
+    /** Reconcile authoritative party membership while preserving plot ownership and local invitations. */
+    public void syncPartyMembers(java.util.Map<UUID, String> partyMembers, UUID owner) {
+        members.removeIf(member -> !partyMembers.containsKey(member.getID()));
+        partyMembers.forEach((id, playerName) -> {
+            RegionTeamMember member = members.stream().filter(candidate -> candidate.getID().equals(id)).findFirst().orElse(null);
+            if (member == null) { member = new RegionTeamMember(id); members.add(member); }
+            if (playerName != null && !playerName.isBlank()) member.setName(playerName);
+            member.setOwnerStatus(id.equals(owner));
+        });
+        invited.removeIf(player -> partyMembers.containsKey(player.getID()));
+        allies.removeIf(player -> partyMembers.containsKey(player.getID()));
+        RegionTeamsFile.save();
+    }
+
+    public void setAlly(UUID id, String playerName, boolean allied) {
+        allies.removeIf(player -> player.getID().equals(id));
+        if (allied && members.stream().noneMatch(member -> member.getID().equals(id))) {
+            allies.add(new RegionTeamPlayer(id, playerName == null ? "Unknown Player" : playerName));
         }
-
-        // Find the new owner in the team and set them as the owner
-        RegionTeamMember newOwnerMember = members.stream()
-                .filter(member -> member.getID().equals(newOwner.getUUID()))
-                .findFirst()
-                .orElse(null);
-
-        if (newOwnerMember != null) {
-            newOwnerMember.setOwnerStatus(true); // Set the new player as the owner
-        }
-
-        // Save the updated team
         RegionTeamsFile.save();
     }
 
@@ -248,8 +266,24 @@ public final class RegionTeam {
     }
 
     public void setName(String name) {
+        if(java.util.Objects.equals(this.name,name)) return;
+        String previous=this.name;
         this.name = name;
-        RegionTeamsFile.save();
+        try { RegionTeamsFile.save(); }
+        catch(RuntimeException failure) { this.name=previous; throw failure; }
+        com.ashley.cplots.persistence.PersistentPlots.synchronizeTenantNames();
+    }
+
+    /** Local commands must keep names unambiguous; FTB synchronization retains its own naming policy. */
+    public static boolean nameAvailable(String name, UUID except) {
+        return RegionTeamsFile.teams.stream().noneMatch(team -> !team.getId().equals(except)
+                && team.getName().equalsIgnoreCase(name));
+    }
+
+    public boolean tryRename(String name) {
+        if (name == null || name.isBlank() || name.length() > 16 || !name.equals(name.trim()) || !nameAvailable(name, id)) return false;
+        setName(name);
+        return true;
     }
 
     public List<RegionTeamMember> getMembers() {
@@ -274,15 +308,14 @@ public final class RegionTeam {
     }
 
     public void addRentAcceptorPosition(RentAcceptorBlockEntity rentAcceptor) {
-        System.out.println("[DEBUG] Adding Rent Acceptor Position: " + rentAcceptor.getLocation() + " with type: " + rentAcceptor.rentType);
 
         for (RentAcceptorPos pos : getOwnedRentAcceptorPositions()) {
 
-            if (pos.x == rentAcceptor.getLocation().getX() && pos.y == rentAcceptor.getLocation().getY() && pos.z == rentAcceptor.getLocation().getZ()) {
+            if (pos.matchesDimension(rentAcceptor.getLevel()) && pos.x == rentAcceptor.getLocation().getX() && pos.y == rentAcceptor.getLocation().getY() && pos.z == rentAcceptor.getLocation().getZ()) {
 
                 if (!pos.type.equalsIgnoreCase(rentAcceptor.rentType)) {
-                    System.out.println("[DEBUG] Updating RentAcceptorPos type to: " + rentAcceptor.rentType);
                     pos.setType(rentAcceptor.rentType);
+                    CPlots.LOGGER.debug("Updated rent acceptor at {} in {} to type {}", rentAcceptor.getBlockPos(), rentAcceptor.getLevel().dimension().location(), rentAcceptor.rentType);
                     RegionTeamsFile.save();
                 }
 
@@ -291,7 +324,7 @@ public final class RegionTeam {
         }
 
         getOwnedRentAcceptorPositions().add(RentAcceptorPos.fromLocation(rentAcceptor.rentType, rentAcceptor.getLocation()));
-        System.out.println("[DEBUG] New RentAcceptorPos added with type: " + rentAcceptor.rentType);
+        CPlots.LOGGER.debug("Added rent acceptor at {} in {} with type {}", rentAcceptor.getBlockPos(), rentAcceptor.getLevel().dimension().location(), rentAcceptor.rentType);
         RegionTeamsFile.save();
     }
 
@@ -299,7 +332,7 @@ public final class RegionTeam {
 
         for (RentAcceptorPos pos : getOwnedRentAcceptorPositions()) {
 
-            if (pos.x == location.getX() && pos.y == location.getY() && pos.z == location.getZ()) {
+            if (pos.matchesDimension(location.getLevel()) && pos.x == location.getX() && pos.y == location.getY() && pos.z == location.getZ()) {
                 ownedRentAcceptorPositions.remove(pos);
                 RegionTeamsFile.save();
                 return;
@@ -327,6 +360,11 @@ public final class RegionTeam {
         private final int x;
         private final int y;
         private final int z;
+        private String dimension = "minecraft:overworld";
+
+        public boolean matchesDimension(Level level) {
+            return level != null && level.dimension().location().toString().equals(dimension == null ? "minecraft:overworld" : dimension);
+        }
 
         private RentAcceptorPos(String type, int x, int y, int z) {
             this.type = type;
@@ -340,7 +378,13 @@ public final class RegionTeam {
         }
 
         public static RentAcceptorPos fromLocation(String type, Location location) {
-            return new RentAcceptorPos(type, location.getX(), location.getY(), location.getZ());
+            RentAcceptorPos pos = new RentAcceptorPos(type, location.getX(), location.getY(), location.getZ());
+            pos.dimension = location.getLevel().dimension().location().toString();
+            return pos;
+        }
+
+        public static RentAcceptorPos fromCoordinates(String type, String dimension, int x, int y, int z) {
+            RentAcceptorPos pos = new RentAcceptorPos(type,x,y,z); pos.dimension=dimension; return pos;
         }
 
         public Location getLocation(Level level) {

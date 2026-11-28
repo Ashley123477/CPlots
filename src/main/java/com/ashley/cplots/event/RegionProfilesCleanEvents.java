@@ -3,30 +3,25 @@ package com.ashley.cplots.event;
 import com.ashley.cplots.api.util.helper.RegionHelper;
 import com.ashley.cplots.block.entity.RegionProtectorBlockEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
 
 public class RegionProfilesCleanEvents {
 
     @SubscribeEvent
-    public void onWorldTick(TickEvent.LevelTickEvent event) {
+    public void onWorldTick(LevelTickEvent.Post event) {
 
-        if (event.level.isClientSide()) {
+        if (event.getLevel().isClientSide()) {
             return;
         }
 
-        if (event.level.getGameTime() % 20 == 0) {
+        if (event.getLevel().getGameTime() % 20 == 0) {
 
-            for (BlockPos pos : RegionHelper.allProfiles.keySet()) {
-
-                if (event.level.isLoaded(pos)) {
-
-                    if (!(event.level.getBlockEntity(pos) instanceof RegionProtectorBlockEntity)) {
-                        RegionHelper.allProfiles.remove(pos);
-                        return;
-                    }
-                }
-            }
+            RegionHelper.allProfiles.entrySet().removeIf(entry ->
+                    entry.getValue().getLevel() == event.getLevel()
+                    && event.getLevel().isLoaded(entry.getKey().pos())
+                    && !event.getLevel().getBlockState(entry.getKey().pos()).is(com.ashley.cplots.registry.BlockRegistry.REGION_PROTECTOR.get()));
         }
     }
 }

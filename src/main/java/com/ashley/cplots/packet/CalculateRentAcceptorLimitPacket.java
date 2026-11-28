@@ -1,16 +1,14 @@
 package com.ashley.cplots.packet;
 
+import com.ashley.cplots.client.SafeClientSync;
 import com.ashley.cplots.file.RentAcceptorTypesFile;
-import com.ashley.cplots.packet.SendClientLimitPacket;
-import com.ashley.cplots.registry.PacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
+import com.ashley.cplots.packet.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class CalculateRentAcceptorLimitPacket {
+public class CalculateRentAcceptorLimitPacket implements PlotPayload {
 
     private String type;
 
@@ -21,24 +19,27 @@ public class CalculateRentAcceptorLimitPacket {
     }
 
     public CalculateRentAcceptorLimitPacket(FriendlyByteBuf buf) {
-        type = buf.readUtf(50).trim();
+        this.type = buf.readUtf(com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH).trim();
     }
 
-    public void toBytes (FriendlyByteBuf buf) {
-        buf.writeUtf(type, 50);
+    public void toBytes(FriendlyByteBuf buf) {
+        buf.writeUtf(type, com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH);
     }
 
-    public void handle (Supplier<NetworkEvent.Context> ctx) {
+    public void handle(Supplier<NetworkEvent.Context> ctx) {
+        NetworkEvent.Context context = ctx.get();
+        ServerPlayer player = context.getSender();
 
-        ctx.get().enqueueWork(() -> {
+        if (player == null) {
+            context.setPacketHandled(true);
+            return;
+        }
 
-            ServerPlayer player = ctx.get().getSender();
-
-            if (player != null) {
-                PacketRegistry.CHANNEL.sendTo(new SendClientLimitPacket(RentAcceptorTypesFile.getLimit(type)), ctx.get().getNetworkManager(), NetworkDirection.PLAY_TO_CLIENT);
-            }
+        context.enqueueWork(() -> {
+            int limit = RentAcceptorTypesFile.getLimit(type);
+            SafeClientSync.sendClientLimit(player, limit);
         });
 
-        ctx.get().setPacketHandled(true);
+        context.setPacketHandled(true);
     }
 }

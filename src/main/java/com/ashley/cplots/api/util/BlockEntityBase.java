@@ -1,6 +1,6 @@
 package com.ashley.cplots.api.util;
 
-import com.calemi.ccore.api.general.Location;
+import com.ashley.cplots.api.Location;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
@@ -39,9 +39,9 @@ public abstract class BlockEntityBase extends BlockEntity {
      * Handles data packets received from the client.
      */
     @Override
-    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt) {
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt, net.minecraft.core.HolderLookup.Provider registries) {
         if (pkt.getTag() != null) {
-            this.load(pkt.getTag());
+            this.loadAdditional(pkt.getTag(), registries);
         }
     }
 
@@ -49,8 +49,8 @@ public abstract class BlockEntityBase extends BlockEntity {
      * Handles update tags for this BlockEntity.
      */
     @Override
-    public void handleUpdateTag(CompoundTag tag) {
-        this.load(tag);
+    public void handleUpdateTag(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        this.loadAdditional(tag, registries);
     }
 
     /**
@@ -66,9 +66,9 @@ public abstract class BlockEntityBase extends BlockEntity {
      * Saves custom BlockEntity data using saveAdditional().
      */
     @Override
-    public CompoundTag getUpdateTag() {
+    public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        this.saveAdditional(tag); // Save custom data
+        this.saveAdditional(tag, registries); // Save custom data
         return tag;
     }
 
@@ -76,8 +76,9 @@ public abstract class BlockEntityBase extends BlockEntity {
      * Gets this BlockEntity's additional data as a CompoundTag.
      */
     public CompoundTag getTileData() {
+        var registries = level.registryAccess();
         CompoundTag tag = new CompoundTag();
-        this.saveAdditional(tag);
+        this.saveAdditional(tag, registries);
         return tag;
     }
 }

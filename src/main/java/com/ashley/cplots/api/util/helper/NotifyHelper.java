@@ -1,7 +1,7 @@
 package com.ashley.cplots.api.util.helper;
 
-import com.calemi.ccore.api.general.SoundProfile;
-import com.calemi.ccore.api.general.helper.SoundHelper;
+
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
@@ -27,12 +27,7 @@ public class NotifyHelper {
         notifyHotbar(player, ChatFormatting.GOLD, text);
 
         // Create a SoundProfile for the warning sound
-        SoundProfile profile = new SoundProfile(SoundEvents.EXPERIENCE_ORB_PICKUP);
-        profile.setVolume(1.0F);
-        profile.setPitch(0.5F);
-
-        // Play the sound at the player's location
-        SoundHelper.playAtPlayer(player, profile);
+        player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F, 0.5F);
     }
 
     public static void warnChat(Player player, String text) {
@@ -41,23 +36,13 @@ public class NotifyHelper {
         }
 
         // Create a SoundProfile for the warning sound
-        SoundProfile profile = new SoundProfile(SoundEvents.EXPERIENCE_ORB_PICKUP);
-        profile.setVolume(1.0F);
-        profile.setPitch(0.5F);
-
-        // Play the sound at the player's location
-        SoundHelper.playAtPlayer(player, profile);
+        player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F, 0.5F);
     }
 
     public static void successHotbar(Player player, String text) {
         notifyHotbar(player, ChatFormatting.GREEN, text);
 
         // Create a SoundProfile for the success sound
-        SoundProfile profile = new SoundProfile(SoundEvents.EXPERIENCE_ORB_PICKUP);
-        profile.setVolume(1.0F);
-        profile.setPitch(1.0F);
-
-        // Play the sound at the player's location
-        SoundHelper.playAtPlayer(player, profile);
+        player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F, 1.0F);
     }
 }

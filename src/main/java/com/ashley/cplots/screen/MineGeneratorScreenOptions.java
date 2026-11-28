@@ -13,8 +13,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import static com.ashley.cplots.screen.GeometryOptionsInput.Field.*;
 
 @OnlyIn(Dist.CLIENT)
 public class MineGeneratorScreenOptions extends ScreenBase {
@@ -30,6 +31,7 @@ public class MineGeneratorScreenOptions extends ScreenBase {
     private EditBox regionSizeZBox;
 
     private SmoothButton outerLayerToggle;
+    private final GeometryOptionsEditor editor = new GeometryOptionsEditor();
 
     public MineGeneratorScreenOptions(Player player, InteractionHand hand, MineGeneratorBlockEntity mineGenerator) {
         super(player, hand);
@@ -49,13 +51,13 @@ public class MineGeneratorScreenOptions extends ScreenBase {
         int editBoxYSpace = 15; // Vertical spacing
 
         // Initialize the EditBoxes relative to the center
-        regionOffsetXBox = initField(mineGenerator.getRegionOffset().getX(), centerX - editBoxXSpace, centerY - editBoxYSpace * 2);
-        regionOffsetYBox = initField(mineGenerator.getRegionOffset().getY(), centerX, centerY - editBoxYSpace * 2);
-        regionOffsetZBox = initField(mineGenerator.getRegionOffset().getZ(), centerX + editBoxXSpace, centerY - editBoxYSpace * 2);
+        regionOffsetXBox = initField(OFFSET_X, mineGenerator.getRegionOffset().getX(), centerX - editBoxXSpace, centerY - editBoxYSpace * 2);
+        regionOffsetYBox = initField(OFFSET_Y, mineGenerator.getRegionOffset().getY(), centerX, centerY - editBoxYSpace * 2);
+        regionOffsetZBox = initField(OFFSET_Z, mineGenerator.getRegionOffset().getZ(), centerX + editBoxXSpace, centerY - editBoxYSpace * 2);
 
-        regionSizeXBox = initField(mineGenerator.getRegionSize().getX(), centerX - editBoxXSpace, centerY);
-        regionSizeYBox = initField(mineGenerator.getRegionSize().getY(), centerX, centerY);
-        regionSizeZBox = initField(mineGenerator.getRegionSize().getZ(), centerX + editBoxXSpace, centerY);
+        regionSizeXBox = initField(SIZE_X, mineGenerator.getRegionSize().getX(), centerX - editBoxXSpace, centerY);
+        regionSizeYBox = initField(SIZE_Y, mineGenerator.getRegionSize().getY(), centerX, centerY);
+        regionSizeZBox = initField(SIZE_Z, mineGenerator.getRegionSize().getZ(), centerX + editBoxXSpace, centerY);
 
         // Place the toggle button directly below the last row of EditBoxes
         outerLayerToggle = addRenderableWidget(new SmoothButton(
@@ -65,9 +67,10 @@ public class MineGeneratorScreenOptions extends ScreenBase {
                 Component.translatable(getOuterLayerToggleKey()), // Set the initial label
                 (btn) -> toggleOuterLayer() // Assign the toggle action
         ));
+        editor.restoreFocus(this::setFocused);
     }
 
-    private EditBox initField(int value, int x, int y) {
+    private EditBox initField(GeometryOptionsInput.Field field, int value, int x, int y) {
         if (minecraft != null) {
             // Adjust the width and height to make the boxes smaller
             int boxWidth = 30; // Width of the EditBox
@@ -76,14 +79,10 @@ public class MineGeneratorScreenOptions extends ScreenBase {
             // Create the EditBox with its position, dimensions, and empty tooltip
             EditBox editBox = new EditBox(minecraft.font, x - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight, CommonComponents.EMPTY);
 
-            // Set properties for the EditBox
-            editBox.setMaxLength(15); // Limit the text length
-            editBox.setValue(String.valueOf(value)); // Set the initial value
-
             // Add the EditBox to the screen so it gets rendered
             addWidget(editBox);
 
-            return editBox; // Return the initialized EditBox
+            return editor.register(field, editBox, value);
         }
         return null; // Return null if the EditBox couldn't be created
     }
@@ -95,103 +94,46 @@ public class MineGeneratorScreenOptions extends ScreenBase {
 
 
     private String getOuterLayerToggleKey() {
-        System.out.println("Outer Layer State: " + mineGenerator.hasOuterLayer());
         return mineGenerator.hasOuterLayer() ? "screen.regionprotector.btn.true" : "screen.regionprotector.btn.false";
     }
 
 
 
     private void toggleOuterLayer() {
-        // Toggle the state
-        boolean newValue = !mineGenerator.hasOuterLayer();
-        mineGenerator.setHasOuterLayer(newValue);
-
-        // Retrieve the current values from the text boxes
-        int offsetX = parseInteger(regionOffsetXBox.getValue());
-        int offsetY = parseInteger(regionOffsetYBox.getValue());
-        int offsetZ = parseInteger(regionOffsetZBox.getValue());
-
-        int sizeX = parseInteger(regionSizeXBox.getValue());
-        int sizeY = parseInteger(regionSizeYBox.getValue());
-        int sizeZ = parseInteger(regionSizeZBox.getValue());
-
-        // Send the updated state and region data to the server
-        PacketRegistry.CHANNEL.sendToServer(
-                new MineGeneratorPacket(
-                        "syncouterlayer",
-                        mineGenerator.getBlockPos(),
-                        new BlockPos(offsetX, offsetY, offsetZ),
-                        new BlockPos(sizeX, sizeY, sizeZ),
-                        newValue
-                )
-        );
+        submit(true);
     }
 
 
 
     private void confirmEditBoxes() {
-        int offsetX = parseInteger(regionOffsetXBox.getValue());
-        int offsetY = parseInteger(regionOffsetYBox.getValue());
-        int offsetZ = parseInteger(regionOffsetZBox.getValue());
-
-        int sizeX = parseInteger(regionSizeXBox.getValue());
-        int sizeY = parseInteger(regionSizeYBox.getValue());
-        int sizeZ = parseInteger(regionSizeZBox.getValue());
-
-        // Send updated values to the server
-        PacketRegistry.CHANNEL.sendToServer(
-                new MineGeneratorPacket(
-                        "syncregion",
-                        mineGenerator.getBlockPos(),
-                        new BlockPos(offsetX, offsetY, offsetZ),
-                        new BlockPos(sizeX, sizeY, sizeZ),
-                        mineGenerator.hasOuterLayer()
-                )
-        );
+        submit(false);
     }
-
-
-    private int parseInteger(String value) {
+    private void submit(boolean toggleShell) {
+        editor.clearError();
         try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            return 0;
+            var values = GeometryOptionsInput.parse(mineGenerator.getLevel(), mineGenerator.getBlockPos(),
+                    editor.geometry(), null, true);
+            boolean shell = toggleShell ? !mineGenerator.hasOuterLayer() : mineGenerator.hasOuterLayer();
+            sendOptions(new MineGeneratorPacket(toggleShell ? "syncouterlayer" : "syncregion",
+                    mineGenerator.getBlockPos(), values.offset(), values.size(), shell));
+            if (toggleShell) mineGenerator.setHasOuterLayer(shell);
+            editor.normalize(values);
+        } catch (GeometryOptionsInput.Invalid invalid) {
+            editor.showError(invalid, this::setFocused);
         }
     }
-
-    private BlockPos lastRegionOffset = null;
-    private BlockPos lastRegionSize = null;
+    protected void sendOptions(MineGeneratorPacket packet) { PacketRegistry.CHANNEL.sendToServer(packet); }
 
     @Override
     public void tick() {
         super.tick();
 
-        // Prevent overwriting while the user is typing
-        if (!regionOffsetXBox.isFocused() && !regionOffsetYBox.isFocused() && !regionOffsetZBox.isFocused()) {
-            if (lastRegionOffset == null || !lastRegionOffset.equals(mineGenerator.getRegionOffset())) {
-                regionOffsetXBox.setValue(String.valueOf(mineGenerator.getRegionOffset().getX()));
-                regionOffsetYBox.setValue(String.valueOf(mineGenerator.getRegionOffset().getY()));
-                regionOffsetZBox.setValue(String.valueOf(mineGenerator.getRegionOffset().getZ()));
-                lastRegionOffset = mineGenerator.getRegionOffset();
-            }
-        }
-
-        if (!regionSizeXBox.isFocused() && !regionSizeYBox.isFocused() && !regionSizeZBox.isFocused()) {
-            if (lastRegionSize == null || !lastRegionSize.equals(mineGenerator.getRegionSize())) {
-                regionSizeXBox.setValue(String.valueOf(mineGenerator.getRegionSize().getX()));
-                regionSizeYBox.setValue(String.valueOf(mineGenerator.getRegionSize().getY()));
-                regionSizeZBox.setValue(String.valueOf(mineGenerator.getRegionSize().getZ()));
-                lastRegionSize = mineGenerator.getRegionSize();
-            }
-        }
-
-        regionOffsetXBox.tick();
-        regionOffsetYBox.tick();
-        regionOffsetZBox.tick();
-
-        regionSizeXBox.tick();
-        regionSizeYBox.tick();
-        regionSizeZBox.tick();
+        editor.refresh(OFFSET_X, mineGenerator.getRegionOffset().getX());
+        editor.refresh(OFFSET_Y, mineGenerator.getRegionOffset().getY());
+        editor.refresh(OFFSET_Z, mineGenerator.getRegionOffset().getZ());
+        editor.refresh(SIZE_X, mineGenerator.getRegionSize().getX());
+        editor.refresh(SIZE_Y, mineGenerator.getRegionSize().getY());
+        editor.refresh(SIZE_Z, mineGenerator.getRegionSize().getZ());
 
         outerLayerToggle.setMessage(Component.translatable(getOuterLayerToggleKey()));
     }
@@ -199,7 +141,7 @@ public class MineGeneratorScreenOptions extends ScreenBase {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(guiGraphics); // Render the screen background
+        this.renderBackground(guiGraphics, mouseX, mouseY, partialTick); // Render the screen background
         super.render(guiGraphics, mouseX, mouseY, partialTick);
 
         // Render the EditBoxes
@@ -216,6 +158,7 @@ public class MineGeneratorScreenOptions extends ScreenBase {
         guiGraphics.drawString(minecraft.font, Component.translatable("screen.regionprotector.txt.regionoffset"), regionOffsetXBox.getX(), regionOffsetXBox.getY() - editBoxYOffset, 0xFFFFFF, false);
         guiGraphics.drawString(minecraft.font, Component.translatable("screen.regionprotector.txt.regionsize"), regionSizeXBox.getX(), regionSizeXBox.getY() - editBoxYOffset, 0xFFFFFF, false);
         guiGraphics.drawString(minecraft.font, Component.translatable("screen.minegenerator.txt.outerlayer"), outerLayerToggle.getX(), outerLayerToggle.getY() - editBoxYOffset, 0xFFFFFF, false);
+        editor.renderError(guiGraphics, font, width, Math.max(6, height / 2 - 100));
     }
 
     @Override
@@ -256,8 +199,9 @@ public class MineGeneratorScreenOptions extends ScreenBase {
         }
 
         //Enter Key
-        else if (keyCode == 257) {
+        else if (keyCode == 257 || keyCode == 335) {
             confirmEditBoxes();
+            return true;
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);

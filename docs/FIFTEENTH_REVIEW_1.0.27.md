@@ -1,0 +1,30 @@
+# CPlots 1.0.27
+
+## Behavior
+
+- Natural fire burning checks breaking and placement permission before block destruction or `onCaughtFire` callbacks. Fire spread and lava ignition check placement permission at the destination. Existing flames retain normal aging/extinguishing behavior. Effective base rules apply, including global profiles and priority; natural fire has no tenant identity. Allowed/unprotected fire remains available.
+- Endermen check breaking permission before selecting a block to carry, and placement permission at the actual destination rather than the support underneath it. Denied theft cannot duplicate a block into the mob's hands; denied placement preserves the carried block. Allowed/unprotected Enderman behavior remains available. Other mob-griefing behavior is unchanged.
+- Before reset mutation, a compressed native block/inventory preimage is atomically written under `<world>/data/cplots/reset-recovery/<dimension namespace>/<dimension path>/x<X>y<Y>z<Z>.nbt`. If capture, validation or writing fails, the reset leaves the plot unchanged. Rejected entity spawns and runtime exceptions during block placement/spawning trigger immediate block/inventory rollback. Original entities and tenancy are committed only after replacement blocks and all replacement entities succeed. Throwing spawn hooks clean up partial replacement entities too.
+- Pending backups cannot be overwritten by another reset. `/cplots plots recover <dimension> <protector x y z>` reloads a backup from disk and restores its blocks/inventories without removing entities or changing tenancy. It requires operator permission (and creative mode for player operators), loaded/tracked plot chunks, and the original geometry. Successful rollback, recovery or reset removes its backup. A failed rollback retains the backup, suspends automatic retries and reports the file and command.
+- Recovery preserves the existing economy-block policy. Vanilla randomized loot-table seeds are replaced with the original complete block-entity NBT after rollback. This is block/inventory recovery, not a general transaction for arbitrary external mod callbacks, scheduled ticks, or server crashes during entity/tenancy commit. Keep normal world backups for those cases.
+- Removed the unused `combatLogTimeTicks` config entry and dead commented timer implementation. The existing PvP-zone logout warning/penalty remains controlled by `enablePVPLoggingDeath`; no new combat timer was introduced.
+- `gameplayCheck` runs base protection, current environmental/recovery, hopper/effect, fluid/piston, public-interaction, projectile and snapshot/restart suites. `check` and `build` depend on it. Native JVMs run sequentially; every report must contain its expected Minecraft success marker. The shared-world snapshot report is verified before the restart run replaces it. CI uploads unit reports, native logs, crashes and the checked release. The release-output script now lives inside the project, retaining the existing shared-folder publishing convention.
+
+Protocol remains 3; snapshot and ledger formats are unchanged. Recovery backups are separate from saved plot snapshots. Development tests/templates and optional fixture mods remain excluded from release JARs.
+
+## Regression coverage
+
+Seven new native cases cover fire burning denial independently for breaking/placement, allowed burning, protected-air spread, higher-priority global denial, lava ignition and OFF controls, Enderman theft/duplication and allowed controls, placement destinations with unprotected supports, carried-block retention, canceled/throwing spawn rollback with live chest contents and changed blocks, successful commit, pending-backup refusal, geometry mismatch, reopening the backup, operator-command recovery, and keeping the original map marker when unspawned replacements are discarded.
+
+Run `./gradlew.bat check --offline --console=plain` for the automatic gate. Run `./porting/test-fifteenth-review.ps1` for additional integration, optional-mod, persistence and client checks, then `./gradlew.bat build --offline --console=plain` to publish the checked release.
+
+## Verified results
+
+- 83 fresh unit tests passed with zero failures, errors or skips.
+- The automatic gate passed 66 required native regression executions across nine successful server launches, verifying every expected Minecraft success marker. A negative check also confirmed that the gate rejects a Gradle-success log lacking the native success marker.
+- Extended verification passed 171 native regression executions in total, including the automatic gate, every earlier review suite, spectator menus, team/tenant/security persistence and fresh-process restarts, copied-region census, definition loading/cache restart, mapped snapshot migration, all 31 registered fixture fluid buckets and capability-container cases, CustomNPC interactions, and operation with Corpse absent.
+- Client validation passed 29 rent-option cases, 100 geometry-option cases and 16 rendered layout scenarios, plus separate native config save and reload launches.
+- Consolidated evidence: `build/review/fifteenth-extended-suite.log`, `build/review/fifteenth-results.json`, `build/review/fifteenth-check.log` and `build/review/fifteenth-marker-rejection.log`. Individual native/client logs are under `build/review/fifteenth-*.log`; native fixture scripts also retain their existing logs in `porting/`. Deliberately injected callback failures and malformed-data fixtures produce expected diagnostic logs.
+- The final offline `build` passed, rerunning the 83 unit tests and 66 native gameplay executions before publishing `../LATEST BUILT JARS/cplots-1.0.27.jar` (6,116,523 bytes).
+- Archive audit verified version 1.0.27, both production helpers, all four new mixins and their registrations, the shaded authentication dependency, removal of the unused timer setting, no development classes/templates/probes/fixture mods, and identical staged/published bytes. Evidence: `build/review/fifteenth-build.log` and `build/review/fifteenth-archive-audit.log`.
+- SHA-256: `61680A57A22D92B3F1B66FB1F45E204163B4EE2CF0D32FF2ABE904163428A35B`.

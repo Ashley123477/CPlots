@@ -3,6 +3,8 @@ package com.ashley.cplots.screen;
 import com.ashley.cplots.api.util.RegionRuleSet;
 import com.ashley.cplots.api.util.ScreenBase;
 import com.ashley.cplots.api.util.SmoothButton;
+import com.ashley.cplots.api.util.helper.PlotKey;
+import com.ashley.cplots.api.util.helper.RentType;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
 import com.ashley.cplots.packet.RentAcceptorPacket;
 import com.ashley.cplots.registry.PacketRegistry;
@@ -12,8 +14,8 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 @OnlyIn(Dist.CLIENT)
 public class RentAcceptorScreenOptions extends ScreenBase {
@@ -29,6 +31,8 @@ public class RentAcceptorScreenOptions extends ScreenBase {
 
     private SmoothButton autoResetPlotBtn;
     private EditBox plotResetTimeBox;
+    private String validationError = "";
+    private RentOptionsInput.Field invalidField;
 
     public RentAcceptorScreenOptions(Player player, InteractionHand hand, RentAcceptorBlockEntity rentAcceptor) {
         super(player, hand);
@@ -53,22 +57,32 @@ public class RentAcceptorScreenOptions extends ScreenBase {
             regionRuleSetButtons[i] = addRenderableWidget(new SmoothButton(getScreenX() + btnXOffset, getScreenY() + btnYOffset + (btnYSpace * i), 50, Component.literal(getRuleButtonKey(i)), (btn) -> toggleRule(fi)));
         }
 
-        fileKeyBox = initField(rentAcceptor.fileKey, editBoxXOffset, editBoxYOffset);
-        maxRentTimeBox = initField(rentAcceptor.maxRentHours, editBoxXOffset, editBoxYOffset + editBoxYSpace);
-        costToFillRentTimeBox = initField(rentAcceptor.costToFillRentTime, editBoxXOffset, editBoxYOffset + (editBoxYSpace * 2));
-        typeBox = initField(rentAcceptor.rentType, editBoxXOffset, editBoxYOffset + (editBoxYSpace * 3));
+        String key = fileKeyBox == null ? rentAcceptor.fileKey : fileKeyBox.getValue();
+        String type = typeBox == null ? rentAcceptor.rentType : typeBox.getValue();
+        fileKeyBox = initField(key, editBoxXOffset, editBoxYOffset, Math.max(PlotKey.MAX_LENGTH, key.length()));
+        maxRentTimeBox = initField(maxRentTimeBox == null ? rentAcceptor.maxRentHours : maxRentTimeBox.getValue(), editBoxXOffset, editBoxYOffset + editBoxYSpace);
+        costToFillRentTimeBox = initField(costToFillRentTimeBox == null ? rentAcceptor.costToFillRentTime : costToFillRentTimeBox.getValue(), editBoxXOffset, editBoxYOffset + (editBoxYSpace * 2));
+        typeBox = initField(type, editBoxXOffset, editBoxYOffset + (editBoxYSpace * 3), Math.max(RentType.MAX_LENGTH, type.length()));
 
         autoResetPlotBtn = addRenderableWidget(new SmoothButton(getScreenX() + btnXOffset, getScreenY() + btnYOffset + (btnYSpace * 6), 50, Component.literal(getAutoResetPlotButtonKey()), (btn) -> toggleAutoPlotReset()));
 
-        plotResetTimeBox = initField(rentAcceptor.plotResetTimeSeconds, editBoxXOffset, editBoxYOffset + (editBoxYSpace * 4));
+        plotResetTimeBox = initField(plotResetTimeBox == null ? rentAcceptor.plotResetTimeSeconds : plotResetTimeBox.getValue(), editBoxXOffset, editBoxYOffset + (editBoxYSpace * 4));
+        for (EditBox box : fields()) box.setResponder(value -> clearValidationError());
+        if (invalidField != null && !validationError.isEmpty()) showValidationError(invalidField, validationError);
+        else if (!PlotKey.validReference(fileKeyBox.getValue())) showValidationError(RentOptionsInput.Field.KEY,
+                "Saved plot key is invalid or longer than " + PlotKey.MAX_LENGTH + " characters. Its full value is preserved; repair it before applying options.");
     }
 
     private EditBox initField (Object value, int x, int y) {
+        return initField(value, x, y, 64);
+    }
+
+    private EditBox initField(Object value, int x, int y, int maxLength) {
 
         if (minecraft != null) {
             EditBox editBox = new EditBox(minecraft.font, getScreenX() + x - 20, getScreenY() + y - 7, 100, 12, Component.literal(""));
             addWidget(editBox);
-            editBox.setMaxLength(64);
+            editBox.setMaxLength(maxLength);
             editBox.setValue("" + value);
             return editBox;
         }
@@ -92,40 +106,38 @@ public class RentAcceptorScreenOptions extends ScreenBase {
     }
 
     private void confirmEditBoxes() {
-
-        float maxRentHours = parseFloat(maxRentTimeBox.getValue());
-        long costToFill = parseLong(costToFillRentTimeBox.getValue());
-
-        maxRentTimeBox.setValue("" + maxRentHours);
-        costToFillRentTimeBox.setValue("" + costToFill);
-
-        int plotResetTime = parseInteger(plotResetTimeBox.getValue());
-
-        PacketRegistry.CHANNEL.sendToServer(new RentAcceptorPacket("syncoptions", rentAcceptor.getBlockPos(), maxRentHours, costToFill, typeBox.getValue(), fileKeyBox.getValue(), plotResetTime));
-    }
-
-    private int parseInteger(String value) {
+        clearValidationError();
         try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException numberformatexception) {
-            return 0;
+            var values = RentOptionsInput.parse(maxRentTimeBox.getValue(), costToFillRentTimeBox.getValue(),
+                    typeBox.getValue(), fileKeyBox.getValue(), plotResetTimeBox.getValue());
+            sendOptions(new RentAcceptorPacket("syncoptions", rentAcceptor.getBlockPos(), values.hours(), values.cost(),
+                    values.type(), values.key(), values.resetSeconds()));
+            // Normalize only a successfully validated submission. Invalid input stays visible and sends no packet.
+            maxRentTimeBox.setValue(Float.toString(values.hours()));
+            costToFillRentTimeBox.setValue(Long.toString(values.cost()));
+            plotResetTimeBox.setValue(Integer.toString(values.resetSeconds()));
+            fileKeyBox.setMaxLength(PlotKey.MAX_LENGTH);
+            typeBox.setMaxLength(RentType.MAX_LENGTH);
+        } catch (RentOptionsInput.Invalid invalid) {
+            showValidationError(invalid.field(), invalid.getMessage());
         }
     }
-
-    private long parseLong(String value) {
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException numberformatexception) {
-            return 0;
-        }
+    protected void sendOptions(RentAcceptorPacket packet) { PacketRegistry.CHANNEL.sendToServer(packet); }
+    private EditBox[] fields() { return new EditBox[]{maxRentTimeBox,costToFillRentTimeBox,plotResetTimeBox,typeBox,fileKeyBox}; }
+    private void clearValidationError() {
+        validationError = "";
+        invalidField = null;
+        for (EditBox box : fields()) box.setTextColor(0xE0E0E0);
     }
-
-    private float parseFloat(String value) {
-        try {
-            return Float.parseFloat(value);
-        } catch (NumberFormatException e) {
-            return 0.0f;
-        }
+    private void showValidationError(RentOptionsInput.Field field, String message) {
+        validationError = message;
+        invalidField = field;
+        EditBox box = switch (field) {
+            case HOURS -> maxRentTimeBox; case COST -> costToFillRentTimeBox; case RESET -> plotResetTimeBox;
+            case TYPE -> typeBox; case KEY -> fileKeyBox;
+        };
+        box.setTextColor(0xFF5555);
+        setFocused(box); box.setFocused(true);
     }
 
 
@@ -156,12 +168,6 @@ public class RentAcceptorScreenOptions extends ScreenBase {
         regionRuleSetButtons[3].setMessage(Component.translatable(getRuleButtonKey(3)));
         regionRuleSetButtons[4].setMessage(Component.translatable(getRuleButtonKey(4)));
         regionRuleSetButtons[5].setMessage(Component.translatable(getRuleButtonKey(5)));
-
-        maxRentTimeBox.tick();
-        costToFillRentTimeBox.tick();
-        typeBox.tick();
-        fileKeyBox.tick();
-        plotResetTimeBox.tick();
 
         autoResetPlotBtn.setMessage(Component.translatable(getAutoResetPlotButtonKey()));
     }
@@ -217,14 +223,22 @@ public class RentAcceptorScreenOptions extends ScreenBase {
 
         Component autoPlotResetText = Component.literal("Auto Plot Reset");
         guiGraphics.drawString(minecraft.font, autoPlotResetText, autoResetPlotBtn.getX() - minecraft.font.width(autoPlotResetText) - buttonOffset, autoResetPlotBtn.getY() + buttonOffset, 0xFFFFFF);
+        if (!validationError.isEmpty()) {
+            int errorY = Math.max(6, getScreenY() - 120);
+            for (var line : font.split(Component.literal(validationError), Math.max(80, Math.min(360, width - 16)))) {
+                guiGraphics.drawString(font, line, (width - font.width(line)) / 2, errorY, 0xFF5555);
+                errorY += font.lineHeight + 2;
+            }
+        }
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 
         //Enter Key
-        if (keyCode == 257) {
+        if (keyCode == 257 || keyCode == 335) {
             confirmEditBoxes();
+            return true;
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers);

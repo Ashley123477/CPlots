@@ -15,10 +15,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.Date;
+import static com.ashley.cplots.screen.GeometryOptionsInput.Field.*;
 
 @OnlyIn(Dist.CLIENT)
 public class RegionProtectorOptionsScreen extends ScreenBase {
@@ -39,6 +40,7 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
     private EditBox regionSizeZBox;
 
     private SmoothButton regionTypeBtn;
+    private final GeometryOptionsEditor editor = new GeometryOptionsEditor();
 
     public RegionProtectorOptionsScreen(Player player, InteractionHand hand, RegionProtectorBlockEntity regionProtector) {
         super(player, hand);
@@ -66,33 +68,28 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
             regionRuleSetBtns[i] = addRenderableWidget(new SmoothButton(getScreenX() + btnXOffset, getScreenY() + btnYOffset + (btnYSpace * i), 50, getRuleButtonKey(i), (btn) -> toggleRule(fi)));
         }
 
-        priorityBox = initField(regionProtector.profile.getPriority(), editBoxXOffset, editBoxYOffset - editBoxYSpace);
+        priorityBox = initField(PRIORITY, regionProtector.profile.getPriority(), editBoxXOffset, editBoxYOffset - editBoxYSpace);
         globalBtn = addRenderableWidget(new SmoothButton(getScreenX() + editBoxXOffset - 21, getScreenY() + editBoxYOffset - 7, 50, getGlobalButtonKey(), (btn) -> toggleGlobal()));
 
-        regionOffsetXBox = initField(regionProtector.profile.getOffset().getX(), editBoxXOffset, editBoxYOffset + editBoxYSpace);
-        regionOffsetYBox = initField(regionProtector.profile.getOffset().getY(), editBoxXOffset + editBoxXSpace, editBoxYOffset + editBoxYSpace);
-        regionOffsetZBox = initField(regionProtector.profile.getOffset().getZ(), editBoxXOffset + editBoxXSpace * 2, editBoxYOffset + editBoxYSpace);
+        regionOffsetXBox = initField(OFFSET_X, regionProtector.profile.getOffset().getX(), editBoxXOffset, editBoxYOffset + editBoxYSpace);
+        regionOffsetYBox = initField(OFFSET_Y, regionProtector.profile.getOffset().getY(), editBoxXOffset + editBoxXSpace, editBoxYOffset + editBoxYSpace);
+        regionOffsetZBox = initField(OFFSET_Z, regionProtector.profile.getOffset().getZ(), editBoxXOffset + editBoxXSpace * 2, editBoxYOffset + editBoxYSpace);
 
-        regionSizeXBox = initField(regionProtector.profile.getSize().getX(), editBoxXOffset, editBoxYOffset + editBoxYSpace * 2);
-        regionSizeYBox = initField(regionProtector.profile.getSize().getY(), editBoxXOffset + editBoxXSpace, editBoxYOffset + editBoxYSpace * 2);
-        regionSizeZBox = initField(regionProtector.profile.getSize().getZ(), editBoxXOffset + editBoxXSpace * 2, editBoxYOffset + editBoxYSpace * 2);
+        regionSizeXBox = initField(SIZE_X, regionProtector.profile.getSize().getX(), editBoxXOffset, editBoxYOffset + editBoxYSpace * 2);
+        regionSizeYBox = initField(SIZE_Y, regionProtector.profile.getSize().getY(), editBoxXOffset + editBoxXSpace, editBoxYOffset + editBoxYSpace * 2);
+        regionSizeZBox = initField(SIZE_Z, regionProtector.profile.getSize().getZ(), editBoxXOffset + editBoxXSpace * 2, editBoxYOffset + editBoxYSpace * 2);
 
         SmoothButton savePlotBtn = addRenderableWidget(new SmoothButton((getScreenX() - 35) - 40, getScreenY() + 65, 70, Component.translatable("screen.regionprotector.btn.saveplot"), (btn) -> savePlot()));
         SmoothButton loadPlotBtn = addRenderableWidget(new SmoothButton((getScreenX() - 35) + 40, getScreenY() + 65, 70, Component.translatable("screen.regionprotector.btn.loadplot"), (btn) -> loadPlot()));
+        editor.restoreFocus(this::setFocused);
     }
 
-    private EditBox initField(Object value, int x, int y) {
-        return initField(value, x, y, 40);
-    }
-
-    private EditBox initField(Object value, int x, int y, int width) {
+    private EditBox initField(GeometryOptionsInput.Field field, int value, int x, int y) {
 
         if (minecraft != null) {
-            EditBox editBox = new EditBox(minecraft.font, getScreenX() + x - 20, getScreenY() + y - 7, width, 12, Component.literal(""));
+            EditBox editBox = new EditBox(minecraft.font, getScreenX() + x - 20, getScreenY() + y - 7, 40, 12, Component.literal(""));
             addWidget(editBox);
-            editBox.setMaxLength(15);
-            editBox.setValue("" + value);
-            return editBox;
+            return editor.register(field, editBox, value);
         }
 
         return null;
@@ -118,41 +115,18 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
 
 
     private void confirmEditBoxes() {
-
-        int priority = parseInteger(priorityBox.getValue());
-
-        int offsetX = parseInteger(regionOffsetXBox.getValue());
-        int offsetY = parseInteger(regionOffsetYBox.getValue());
-        int offsetZ = parseInteger(regionOffsetZBox.getValue());
-
-        int edgeX = parseInteger(regionSizeXBox.getValue());
-        int edgeY = parseInteger(regionSizeYBox.getValue());
-        int edgeZ = parseInteger(regionSizeZBox.getValue());
-
-        priorityBox.setValue("" + priority);
-
-        regionOffsetXBox.setValue("" + offsetX);
-        regionOffsetYBox.setValue("" + offsetY);
-        regionOffsetZBox.setValue("" + offsetZ);
-
-        regionSizeXBox.setValue("" + edgeX);
-        regionSizeYBox.setValue("" + edgeY);
-        regionSizeZBox.setValue("" + edgeZ);
-
-        BlockPos offset = new BlockPos(offsetX, offsetY, offsetZ);
-        BlockPos edge = new BlockPos(edgeX, edgeY, edgeZ);
-
-        PacketRegistry.CHANNEL.sendToServer(new RegionProtectorPacket("synclocations", regionProtector.getBlockPos(), offset, edge));
-        PacketRegistry.CHANNEL.sendToServer(new RegionProtectorPacket("syncpriority", regionProtector.getBlockPos(), priority));
-    }
-
-    private int parseInteger(String value) {
+        editor.clearError();
         try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException numberformatexception) {
-            return 0;
+            var values = GeometryOptionsInput.parse(regionProtector.getLevel(), regionProtector.getBlockPos(),
+                    editor.geometry(), priorityBox.getValue(), false);
+            sendOptions(new RegionProtectorPacket("synclocations", regionProtector.getBlockPos(), values.offset(), values.size()));
+            sendOptions(new RegionProtectorPacket("syncpriority", regionProtector.getBlockPos(), values.priority()));
+            editor.normalize(values);
+        } catch (GeometryOptionsInput.Invalid invalid) {
+            editor.showError(invalid, this::setFocused);
         }
     }
+    protected void sendOptions(RegionProtectorPacket packet) { PacketRegistry.CHANNEL.sendToServer(packet); }
 
     private void toggleRule(int ruleSetIndex) {
 
@@ -205,17 +179,6 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
         regionRuleSetBtns[5].setMessage((getRuleButtonKey(5)));
 
         globalBtn.setMessage(getGlobalButtonKey());
-
-
-        regionOffsetXBox.tick();
-        regionOffsetYBox.tick();
-        regionOffsetZBox.tick();
-
-        regionSizeXBox.tick();
-        regionSizeYBox.tick();
-        regionSizeZBox.tick();
-
-        priorityBox.tick();
 
         regionTypeBtn.setMessage(getRegionTypeButtonKey());
     }
@@ -282,6 +245,7 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
                 Component lastSaveText = Component.literal("Last Save: " + date.toString());
                 guiGraphics.drawString(minecraft.font, lastSaveText, getScreenX() - (minecraft.font.width(lastSaveText) / 2), getScreenY() + 85, 0xFFFFFF);
             }
+            editor.renderError(guiGraphics, font, width, Math.max(6, getScreenY() - 120));
         }
 
         @Override
@@ -293,8 +257,9 @@ public class RegionProtectorOptionsScreen extends ScreenBase {
             }
 
             //Enter Key
-            else if (keyCode == 257) {
+            else if (keyCode == 257 || keyCode == 335) {
                 confirmEditBoxes();
+                return true;
             }
 
             return super.keyPressed(keyCode, scanCode, modifiers);

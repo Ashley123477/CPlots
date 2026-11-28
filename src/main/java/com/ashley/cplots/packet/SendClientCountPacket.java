@@ -1,13 +1,11 @@
 package com.ashley.cplots.packet;
 
-import com.ashley.cplots.screen.RentAcceptorScreen;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.network.NetworkEvent;
+import com.ashley.cplots.packet.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class SendClientCountPacket {
+public class SendClientCountPacket implements PlotPayload {
 
     private int count;
 
@@ -27,13 +25,7 @@ public class SendClientCountPacket {
 
     public void handle (Supplier<NetworkEvent.Context> ctx) {
 
-        ctx.get().enqueueWork(() -> {
-
-            if (Minecraft.getInstance().screen instanceof RentAcceptorScreen screenRentAcceptor) {
-                screenRentAcceptor.typeCount = count;
-            }
-        });
-
+        ctx.get().enqueueWork(() -> com.ashley.cplots.client.ClientPayloadHandlers.count(count));
         ctx.get().setPacketHandled(true);
     }
 }

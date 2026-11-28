@@ -56,5 +56,6 @@
   "container.rent_acceptor": "Rent Acceptor",
 
   "death.attack.combat_log": "%1$s Combat logged and paid the price.",
-  "death.attack.combat_log.player": "%1$s tried to escape from %2$s by combat logging but failed."
+  "death.attack.combat_log.player": "%1$s tried to escape from %2$s by combat logging but failed.",
+  "team.notFound": "Team \"%s\" was not found."
 }

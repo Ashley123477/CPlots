@@ -1,9 +1,11 @@
 package com.ashley.cplots.block;
 
+import com.ashley.cplots.api.util.helper.ClientUtils;
 import com.ashley.cplots.block.entity.MineGeneratorBlockEntity;
+import com.ashley.cplots.client.ClientBlockEventHandlers;
 import com.ashley.cplots.registry.BlockEntityRegistry;
 import com.ashley.cplots.screen.MineGeneratorScreenOptions;
-import com.calemi.ccore.api.general.Location;
+import com.ashley.cplots.api.Location;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,9 +22,17 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraftforge.network.NetworkHooks;
+
 
 public class MineGeneratorBlock extends BaseEntityBlock {
+    @Override
+    protected com.mojang.serialization.MapCodec<? extends BaseEntityBlock> codec() { return com.mojang.serialization.MapCodec.unit(MineGeneratorBlock::new); }
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) { return handleUse(state, level, pos, player, InteractionHand.MAIN_HAND, hit); }
+    @Override
+    protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        return net.minecraft.world.ItemInteractionResult.valueOf(handleUse(state, level, pos, player, hand, hit).name());
+    }
 
     public MineGeneratorBlock() {
         super(Properties.of().mapColor(MapColor.STONE)
@@ -31,32 +41,30 @@ public class MineGeneratorBlock extends BaseEntityBlock {
                 .noLootTable()); // Updated to `noLootTable` in 1.20.1
     }
 
-    @Override
-    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+    public InteractionResult handleUse(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+
+        if (player.isSpectator()) return InteractionResult.FAIL;
 
         Location location = new Location(level, pos);
 
         if (location.getBlockEntity() instanceof MineGeneratorBlockEntity mineGenerator) {
 
-            if (player.isCreative()) {
+            if (com.ashley.cplots.packet.PacketAccess.isAdministrator(player)) {
 
                 if (player.isCrouching()) {
                     if (!level.isClientSide()) {
-                        NetworkHooks.openScreen((ServerPlayer) player, mineGenerator, pos); // Updated method for opening a GUI
+                        ((ServerPlayer) player).openMenu(mineGenerator, pos); // Updated method for opening a GUI
                     }
                 } else if (level.isClientSide()) {
-                    openOptionsGui(player, hand, mineGenerator);
+                    ClientUtils.runClient(() -> ClientBlockEventHandlers.openMineGeneratorGui(player, hand, mineGenerator));
                 }
+
             }
 
             return InteractionResult.SUCCESS;
         }
 
         return InteractionResult.FAIL;
-    }
-
-    private void openOptionsGui(Player player, InteractionHand hand, MineGeneratorBlockEntity mineGenerator) {
-        Minecraft.getInstance().setScreen(new MineGeneratorScreenOptions(player, hand, mineGenerator));
     }
 
     @Override

@@ -1,211 +1,62 @@
-/run/config/cplots-common.toml
-/run/config/fml.toml
-/run/config/forge-client.toml
-/run/config/sidebar_buttons.json
-/run/crash-reports/crash-2025-01-14_23.29.55-fml.txt
-/run/crash-reports/crash-2025-01-15_17.37.31-fml.txt
-/run/crash-reports/crash-2025-01-15_17.39.27-fml.txt
-/run/crash-reports/crash-2025-01-15_17.41.39-fml.txt
-/run/crash-reports/crash-2025-01-15_17.43.26-fml.txt
-/run/crash-reports/crash-2025-01-15_18.02.53-client.txt
-/run/crash-reports/crash-2025-01-15_18.04.45-client.txt
-/run/defaultconfigs/ftblibrary/ftblibrary-client.snbt
-/run/local/ftblibrary-client.snbt
-/run/logs/2025-01-14-2.log.gz
-/run/logs/2025-01-14-3.log.gz
-/run/logs/2025-01-14-4.log.gz
-/run/logs/2025-01-14-5.log.gz
-/run/logs/2025-01-15-1.log.gz
-/run/logs/2025-01-15-2.log.gz
-/run/logs/2025-01-15-3.log.gz
-/run/logs/2025-01-15-4.log.gz
-/run/logs/2025-01-15-5.log.gz
-/run/logs/2025-01-15-6.log.gz
-/run/logs/2025-01-15-7.log.gz
-/run/logs/2025-01-15-8.log.gz
-/run/logs/2025-01-15-9.log.gz
-/run/logs/2025-01-15-10.log.gz
-/run/logs/2025-01-15-11.log.gz
-/run/logs/2025-01-15-12.log.gz
-/run/logs/2025-01-15-13.log.gz
-/run/logs/2025-01-15-14.log.gz
-/run/logs/2025-01-15-15.log.gz
-/run/logs/2025-01-15-16.log.gz
-/run/logs/2025-01-15-17.log.gz
-/run/logs/2025-01-15-18.log.gz
-/run/logs/2025-01-15-19.log.gz
-/run/logs/2025-01-15-20.log.gz
-/run/logs/2025-01-15-21.log.gz
-/run/logs/2025-01-15-22.log.gz
-/run/logs/2025-01-15-23.log.gz
-/run/logs/2025-01-15-24.log.gz
-/run/logs/2025-01-15-25.log.gz
-/run/logs/2025-01-15-26.log.gz
-/run/logs/2025-01-15-27.log.gz
-/run/logs/2025-01-15-28.log.gz
-/run/logs/2025-01-15-29.log.gz
-/run/logs/2025-01-15-30.log.gz
-/run/logs/2025-01-15-31.log.gz
-/run/logs/2025-01-15-32.log.gz
-/run/logs/2025-01-15-33.log.gz
-/run/logs/2025-01-15-34.log.gz
-/run/logs/2025-01-16-1.log.gz
-/run/logs/2025-01-16-2.log.gz
-/run/logs/2025-01-16-3.log.gz
-/run/logs/debug.log
-/run/logs/debug-1.log.gz
-/run/logs/debug-2.log.gz
-/run/logs/debug-3.log.gz
-/run/logs/debug-4.log.gz
-/run/logs/debug-5.log.gz
-/run/logs/latest.log
-/run/saves/New World/advancements/380df991-f603-344c-a090-369bad2a924a.json
-/run/saves/New World/data/capabilities.dat
-/run/saves/New World/data/raids.dat
-/run/saves/New World/data/random_sequences.dat
-/run/saves/New World/DIM1/data/capabilities.dat
-/run/saves/New World/DIM1/data/raids_end.dat
-/run/saves/New World/DIM-1/data/capabilities.dat
-/run/saves/New World/DIM-1/data/raids.dat
-/run/saves/New World/entities/r.0.0.mca
-/run/saves/New World/entities/r.0.1.mca
-/run/saves/New World/entities/r.0.-1.mca
-/run/saves/New World/entities/r.0.-2.mca
-/run/saves/New World/entities/r.1.0.mca
-/run/saves/New World/entities/r.1.1.mca
-/run/saves/New World/entities/r.1.-1.mca
-/run/saves/New World/entities/r.1.-2.mca
-/run/saves/New World/entities/r.-1.0.mca
-/run/saves/New World/entities/r.-1.1.mca
-/run/saves/New World/entities/r.-1.-1.mca
-/run/saves/New World/entities/r.-1.-2.mca
-/run/saves/New World/entities/r.-2.0.mca
-/run/saves/New World/entities/r.-2.1.mca
-/run/saves/New World/entities/r.-2.-1.mca
-/run/saves/New World/entities/r.-2.-2.mca
-/run/saves/New World/playerdata/380df991-f603-344c-a090-369bad2a924a.dat
-/run/saves/New World/playerdata/380df991-f603-344c-a090-369bad2a924a.dat_old
-/run/saves/New World/poi/r.0.0.mca
-/run/saves/New World/poi/r.0.1.mca
-/run/saves/New World/poi/r.0.-1.mca
-/run/saves/New World/poi/r.0.-2.mca
-/run/saves/New World/poi/r.1.0.mca
-/run/saves/New World/poi/r.1.1.mca
-/run/saves/New World/poi/r.1.-1.mca
-/run/saves/New World/poi/r.1.-2.mca
-/run/saves/New World/poi/r.-1.0.mca
-/run/saves/New World/poi/r.-1.1.mca
-/run/saves/New World/poi/r.-1.-1.mca
-/run/saves/New World/poi/r.-1.-2.mca
-/run/saves/New World/poi/r.-2.0.mca
-/run/saves/New World/poi/r.-2.1.mca
-/run/saves/New World/poi/r.-2.-1.mca
-/run/saves/New World/poi/r.-2.-2.mca
-/run/saves/New World/region/r.0.0.mca
-/run/saves/New World/region/r.0.1.mca
-/run/saves/New World/region/r.0.-1.mca
-/run/saves/New World/region/r.0.-2.mca
-/run/saves/New World/region/r.1.0.mca
-/run/saves/New World/region/r.1.1.mca
-/run/saves/New World/region/r.1.-1.mca
-/run/saves/New World/region/r.1.-2.mca
-/run/saves/New World/region/r.-1.0.mca
-/run/saves/New World/region/r.-1.1.mca
-/run/saves/New World/region/r.-1.-1.mca
-/run/saves/New World/region/r.-1.-2.mca
-/run/saves/New World/region/r.-2.0.mca
-/run/saves/New World/region/r.-2.1.mca
-/run/saves/New World/region/r.-2.-1.mca
-/run/saves/New World/region/r.-2.-2.mca
-/run/saves/New World/serverconfig/forge-server.toml
-/run/saves/New World/stats/380df991-f603-344c-a090-369bad2a924a.json
-/run/saves/New World/icon.png
-/run/saves/New World/level.dat
-/run/saves/New World/level.dat_old
-/run/saves/New World/session.lock
-/run/screenshots/2025-01-15_18.24.42.png
-/run/screenshots/2025-01-15_20.42.15.png
-/run/screenshots/2025-01-16_00.34.23.png
-/run/options.txt
-/run/usercache.json
-/run/usernamecache.json
-/build/classes/java/main/com/ashley/cplots/api/util/BlockEntityContainerBase.class
-/build/classes/java/main/com/ashley/cplots/api/util/NotifyHelper.class
-/build/classes/java/main/com/ashley/cplots/api/util/ScreenBase.class
-/build/classes/java/main/com/ashley/cplots/api/util/SmoothButton.class
-/build/classes/java/main/com/ashley/cplots/block/entity/MineGeneratorBlockEntity.class
-/build/classes/java/main/com/ashley/cplots/block/MineGeneratorBlock.class
-/build/classes/java/main/com/ashley/cplots/client/MineGeneratorRender.class
-/build/classes/java/main/com/ashley/cplots/config/CPlotsConfig$Common.class
-/build/classes/java/main/com/ashley/cplots/config/CPlotsConfig.class
-/build/classes/java/main/com/ashley/cplots/main/CPlots.class
-/build/classes/java/main/com/ashley/cplots/main/CPlotsClient.class
-/build/classes/java/main/com/ashley/cplots/main/CPlotsRef.class
-/build/classes/java/main/com/ashley/cplots/packet/MineGeneratorPacket.class
-/build/classes/java/main/com/ashley/cplots/packet/MineGeneratorSyncPacket.class
-/build/classes/java/main/com/ashley/cplots/registry/BlockEntityRegistry.class
-/build/classes/java/main/com/ashley/cplots/registry/BlockRegistry.class
-/build/classes/java/main/com/ashley/cplots/registry/ItemRegistry.class
-/build/classes/java/main/com/ashley/cplots/registry/PacketRegistry.class
-/build/classes/java/main/com/ashley/cplots/registry/ScreenHandlerTypeRegistry.class
-/build/classes/java/main/com/ashley/cplots/screen/menu/MineGeneratorMenu.class
-/build/classes/java/main/com/ashley/cplots/screen/MineGeneratorScreen.class
-/build/classes/java/main/com/ashley/cplots/screen/MineGeneratorScreenOptions.class
-/build/classes/java/main/com/ashley/cplots/tab/CPTab.class
-/build/classpath/runClient_minecraftClasspath.txt
-/build/classpath/runData_minecraftClasspath.txt
-/build/classpath/runGameTestServer_minecraftClasspath.txt
-/build/classpath/runServer_minecraftClasspath.txt
-/build/createMcpToSrg/output.tsrg
-/build/createSrgToMcp/output.srg
-/build/downloadMCMeta/version.json
-/build/downloadMcpConfig/output.zip
-/build/extractSrg/output.srg
-/build/resources/main/.cache/103d9f3f36b01595f1aa5172191e60eff02e6924
-/build/resources/main/assets/cplots/blockstates/mine_generator.json
-/build/resources/main/assets/cplots/lang/en_us.json
-/build/resources/main/assets/cplots/models/block/mine_generator.json
-/build/resources/main/assets/cplots/models/item/mine_generator.json
-/build/resources/main/assets/cplots/textures/block/mine_generator_side.png
-/build/resources/main/assets/cplots/textures/block/unit_side.png
-/build/resources/main/assets/cplots/textures/gui/gui_textures.png
-/build/resources/main/assets/cplots/textures/gui/mine_generator.png
-/build/resources/main/assets/cplots/icon.png
-/build/resources/main/assets/cplots/sounds.json
-/build/resources/main/META-INF/mods.toml
-/build/resources/main/cplots.mixins.json
-/build/resources/main/pack.mcmeta
-/build/tmp/compileJava/compileTransaction/stash-dir/CPlots.class.uniqueId1
-/build/tmp/compileJava/compileTransaction/stash-dir/CPlotsConfig$Common.class.uniqueId2
-/build/tmp/compileJava/compileTransaction/stash-dir/CPlotsConfig.class.uniqueId0
-/build/tmp/compileJava/compileTransaction/stash-dir/MineGeneratorBlockEntity.class.uniqueId3
-/build/tmp/compileJava/previous-compilation-data.bin
-/.gradle/8.5/checksums/checksums.lock
-/.gradle/8.5/checksums/md5-checksums.bin
-/.gradle/8.5/checksums/sha1-checksums.bin
-/.gradle/8.5/dependencies-accessors/dependencies-accessors.lock
-/.gradle/8.5/dependencies-accessors/gc.properties
-/.gradle/8.5/executionHistory/executionHistory.bin
-/.gradle/8.5/executionHistory/executionHistory.lock
-/.gradle/8.5/fileChanges/last-build.bin
-/.gradle/8.5/fileHashes/fileHashes.bin
-/.gradle/8.5/fileHashes/fileHashes.lock
-/.gradle/8.5/fileHashes/resourceHashesCache.bin
-/.gradle/8.5/gc.properties
-/.gradle/8.8/checksums/checksums.lock
-/.gradle/8.8/checksums/md5-checksums.bin
-/.gradle/8.8/checksums/sha1-checksums.bin
-/.gradle/8.8/dependencies-accessors/gc.properties
-/.gradle/8.8/executionHistory/executionHistory.bin
-/.gradle/8.8/executionHistory/executionHistory.lock
-/.gradle/8.8/expanded/expanded.lock
-/.gradle/8.8/fileChanges/last-build.bin
-/.gradle/8.8/fileHashes/fileHashes.bin
-/.gradle/8.8/fileHashes/fileHashes.lock
-/.gradle/8.8/fileHashes/resourceHashesCache.bin
-/.gradle/8.8/gc.properties
-/.gradle/buildOutputCleanup/buildOutputCleanup.lock
-/.gradle/buildOutputCleanup/cache.properties
-/.gradle/buildOutputCleanup/outputFiles.bin
-/.gradle/vcs-1/gc.properties
-/.gradle/file-system.probe
+# Gradle
+build/
+.gradle/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Runs and logs
+run/
+run-*/
+logs/
+*.log
+
+# IntelliJ IDEA
+out/
+.idea/
+*.iml
+*.ipr
+*.iws
+.run/
+
+# Eclipse
+bin/
+eclipse/
+.classpath
+.project
+.settings/
+.metadata/
+*.launch
+.factorypath
+
+# VS Code / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated data cache
+**/src/generated/**/.cache/
+src/main/resources/.cache/
+
+# Jars: nothing is committed except the Gradle wrapper and the CEconomy jar CPlots compiles against
+jars/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+!libs/ceconomy-1.0.4-release.jar
+libs/fixture-validation/
+
+# Porting work: test worlds, fixtures, scripts and logs stay local; only the notes are kept
+porting/*
+!porting/*.md
+
+# Local-only files
+neo-metadata.xml
+original-repo.json
+repo/
+
+# Secrets and local settings (CURSEFORGE_TOKEN is a local environment variable only)
+.env
+.env.*
+*.env
+local.properties
+gradle-local.properties
+*.token
+secrets.*

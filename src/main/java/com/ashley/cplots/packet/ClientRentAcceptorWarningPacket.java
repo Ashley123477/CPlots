@@ -1,15 +1,14 @@
 package com.ashley.cplots.packet;
 
 import com.ashley.cplots.registry.PacketRegistry;
-import com.ashley.cplots.screen.RentAcceptorScreen;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.network.PacketDistributor;
+import com.ashley.cplots.packet.NetworkEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.function.Supplier;
 
-public class ClientRentAcceptorWarningPacket {
+public class ClientRentAcceptorWarningPacket implements PlotPayload {
 
     private final String warningMessage;
 
@@ -30,16 +29,12 @@ public class ClientRentAcceptorWarningPacket {
 
     // Handle the packet on the client
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            if (net.minecraft.client.Minecraft.getInstance().screen instanceof RentAcceptorScreen rentAcceptorScreen) {
-                rentAcceptorScreen.setWarningMessage(warningMessage);
-            }
-        });
+        ctx.get().enqueueWork(() -> com.ashley.cplots.client.ClientPayloadHandlers.warning(warningMessage));
         ctx.get().setPacketHandled(true);
     }
 
     // Utility method to send this packet
     public static void send(ServerPlayer player, String message) {
-        PacketRegistry.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new ClientRentAcceptorWarningPacket(message));
+        PacketDistributor.sendToPlayer(player, new ClientRentAcceptorWarningPacket(message));
     }
 }

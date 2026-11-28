@@ -1,7 +1,7 @@
 package com.ashley.cplots.api.util;
 
-import com.calemi.ccore.api.general.helper.ScreenHelper;
-import com.calemi.ccore.api.screen.ScreenRect;
+
+import com.ashley.cplots.api.screen.ScreenRect;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -64,12 +64,12 @@ public abstract class ScreenBase extends Screen {
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks) {
         // Render the screen background
-        this.renderBackground(guiGraphics);
+        this.renderBackground(guiGraphics, mouseX, mouseY, partialTicks);
 
         // Draw the GUI background texture using ScreenHelper
         if (this.textureLocation != null) {
             RenderSystem.setShaderTexture(0, this.textureLocation);
-            ScreenHelper.drawRect(0, 0, new ScreenRect(this.getScreenX(), this.getScreenY(), this.getGuiSizeX(), this.getGuiSizeY()), 0);
+            guiGraphics.blit(textureLocation, getScreenX(), getScreenY(), 0, 0, getGuiSizeX(), getGuiSizeY());
         }
 
         // Draw the custom background and foreground

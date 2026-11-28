@@ -1,7 +1,7 @@
 package com.ashley.cplots.api.util;
 
-import com.calemi.ccore.api.general.helper.ScreenHelper;
-import com.calemi.ccore.api.screen.ScreenRect;
+
+import com.ashley.cplots.api.screen.ScreenRect;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -11,8 +11,8 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 @OnlyIn(Dist.CLIENT)
 public class SmoothButton extends Button {
@@ -35,7 +35,7 @@ public class SmoothButton extends Button {
     public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTicks) {
         if (this.visible) {
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
-            RenderSystem.setShaderTexture(0, new ResourceLocation("cplots", "textures/gui/gui_textures.png"));
+            RenderSystem.setShaderTexture(0, ResourceLocation.fromNamespaceAndPath("cplots", "textures/gui/gui_textures.png"));
             RenderSystem.defaultBlendFunc();
 
             // Define dimensions for each part of the button
@@ -63,7 +63,7 @@ public class SmoothButton extends Button {
 
             // Render the left cap
             guiGraphics.blit(
-                    new ResourceLocation("cplots", "textures/gui/gui_textures.png"),
+                    ResourceLocation.fromNamespaceAndPath("cplots", "textures/gui/gui_textures.png"),
                     this.rect.x,                // Screen X position
                     this.rect.y,                // Screen Y position
                     0,                          // Texture U position
@@ -74,7 +74,7 @@ public class SmoothButton extends Button {
 
             // Render the center part (stretched)
             guiGraphics.blit(
-                    new ResourceLocation("cplots", "textures/gui/gui_textures.png"),
+                    ResourceLocation.fromNamespaceAndPath("cplots", "textures/gui/gui_textures.png"),
                     this.rect.x + leftCapWidth, // Screen X position (after the left cap)
                     this.rect.y,                // Screen Y position
                     leftCapWidth,               // Texture U position (start of the center)
@@ -85,7 +85,7 @@ public class SmoothButton extends Button {
 
             // Render the right cap
             guiGraphics.blit(
-                    new ResourceLocation("cplots", "textures/gui/gui_textures.png"),
+                    ResourceLocation.fromNamespaceAndPath("cplots", "textures/gui/gui_textures.png"),
                     this.rect.x + leftCapWidth + centerWidth, // Screen X position (after the center)
                     this.rect.y,                              // Screen Y position
                     256 - rightCapWidth,                     // Texture U position (start of the right cap)

@@ -1,9 +1,7 @@
 package com.ashley.cplots.command;
 
-import com.ashley.cplots.file.*;
+import com.ashley.cplots.file.PlotsFile;
 import com.ashley.cplots.main.CPlots;
-import com.ashley.cplots.team.RegionTeam;
-import com.ashley.cplots.team.RegionTeamMember;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.ArgumentBuilder;
@@ -35,25 +33,15 @@ public class CPlotsCommandBase {
 
     private static ArgumentBuilder<CommandSourceStack, ?> reload() {
 
-        return Commands.literal("reload").requires((player) -> player.hasPermission(3)).executes(ctx -> {
+        return Commands.literal("reload").requires(source -> source.hasPermission(2)
+                && source.getEntity() instanceof Player player && com.ashley.cplots.packet.PacketAccess.isAdministrator(player)).executes(ctx -> {
 
             Player player = ctx.getSource().getPlayerOrException();
 
-            RentAcceptorTypesFile.init();
-            PlotsFile.init();
-            RegionTeamsFile.init();
-            PlotBlockPlaceLimitFile.init();
-            DirtyFile.markDirty();
-
-            for (RegionTeam team : RegionTeamsFile.teams) {
-                for (RegionTeamMember member : team.getMembers()) {
-                    member.refreshName(player.level());
-                }
-            }
-
-            sendSuccess(player, "Reload Complete!");
-
-            return Command.SINGLE_SUCCESS;
+            java.util.List<String> messages = new java.util.ArrayList<>();
+            boolean reloaded = PlotsFile.reloadConfiguration(messages::add);
+            messages.forEach(message -> { if (reloaded) sendSuccess(player, message); else sendError(player, message); });
+            return reloaded ? Command.SINGLE_SUCCESS : 0;
         });
     }
 

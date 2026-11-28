@@ -1,16 +1,14 @@
 package com.ashley.cplots.packet;
 
 import com.ashley.cplots.api.util.helper.RentAcceptorTypeHelper;
-import com.ashley.cplots.registry.PacketRegistry;
+import com.ashley.cplots.client.SafeClientSync;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.packs.repository.Pack;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
+import com.ashley.cplots.packet.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class CalculateRentAcceptorCountPacket {
+public class CalculateRentAcceptorCountPacket implements PlotPayload {
 
     private String type;
 
@@ -21,25 +19,27 @@ public class CalculateRentAcceptorCountPacket {
     }
 
     public CalculateRentAcceptorCountPacket(FriendlyByteBuf buf) {
-        type = buf.readUtf(50).trim();
+        this.type = buf.readUtf(com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH).trim();
     }
 
-    public void toBytes (FriendlyByteBuf buf) {
-        buf.writeUtf(type, 50);
+    public void toBytes(FriendlyByteBuf buf) {
+        buf.writeUtf(type, com.ashley.cplots.api.util.helper.RentType.MAX_LENGTH);
     }
 
-    public void handle (Supplier<NetworkEvent.Context> ctx) {
+    public void handle(Supplier<NetworkEvent.Context> ctx) {
+        NetworkEvent.Context context = ctx.get();
+        ServerPlayer player = context.getSender();
 
-        ctx.get().enqueueWork(() -> {
+        if (player == null) {
+            context.setPacketHandled(true);
+            return;
+        }
 
-            ServerPlayer player = ctx.get().getSender();
-
-            if (player != null) {
-
-                PacketRegistry.CHANNEL.sendTo(new SendClientCountPacket(RentAcceptorTypeHelper.calculateRentTypeCount(player, type)), ctx.get().getNetworkManager(), NetworkDirection.PLAY_TO_CLIENT);
-            }
+        context.enqueueWork(() -> {
+            int count = RentAcceptorTypeHelper.calculateRentTypeCount(player, type);
+            SafeClientSync.sendClientCount(player, count);
         });
 
-        ctx.get().setPacketHandled(true);
+        context.setPacketHandled(true);
     }
 }

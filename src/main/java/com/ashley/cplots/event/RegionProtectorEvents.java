@@ -1,20 +1,16 @@
 package com.ashley.cplots.event;
 
-import com.ashley.ceconomynextgen.block.TradingPostBlock;
-import com.ashley.ceconomynextgen.block.entity.TradingPostBlockEntity;
+import com.ashley.ceconomy.block.TradingPostBlock;
+import com.ashley.ceconomy.block.entity.TradingPostBlockEntity;
 import com.ashley.cplots.api.util.RegionProfile;
 import com.ashley.cplots.api.util.RegionRuleSet;
 import com.ashley.cplots.api.util.helper.NotifyHelper;
 import com.ashley.cplots.api.util.helper.RegionHelper;
+import com.ashley.cplots.api.util.helper.PlotBlockCounter;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
 import com.ashley.cplots.file.PlotBlockPlaceLimitFile;
 import com.ashley.cplots.main.CPlots;
-import com.ashley.cplots.main.CPlotsRef;
-import com.calemi.ccore.api.general.Location;
-import com.calemi.ccore.api.general.helper.LogHelper;
-import com.simibubi.create.content.equipment.wrench.WrenchItem;
-import com.simibubi.create.content.kinetics.deployer.DeployerFakePlayer;
-import de.maxhenkel.car.entity.car.base.EntityCarBase;
+import com.ashley.cplots.api.Location;
 import de.maxhenkel.corpse.entities.CorpseEntity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
@@ -33,19 +29,160 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
-import net.minecraftforge.event.entity.ProjectileImpactEvent;
-import net.minecraftforge.event.entity.player.AttackEntityEvent;
-import net.minecraftforge.event.entity.player.FillBucketEvent;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent;
-import net.minecraftforge.event.entity.player.PlayerSetSpawnEvent;
-import net.minecraftforge.event.level.BlockEvent;
-import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.p3pp3rf1y.sophisticatedbackpacks.backpack.BackpackBlock;
-import xyz.przemyk.simpleplanes.entities.PlaneEntity;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
+
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.bus.api.Event;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
 
 public class RegionProtectorEvents {
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkMobBlockDestruction(net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent event) {
+        if(!com.ashley.cplots.api.util.helper.PlotMobGriefRules.allows(event.getEntity(),event.getPos(),event.getState())) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkFarmlandTrample(BlockEvent.FarmlandTrampleEvent event) {
+        if (!(event.getLevel() instanceof Level level) || level.isClientSide) return;
+        Player player = event.getEntity() instanceof Player actor ? actor : null;
+        if (RegionHelper.handleEventCancellation(event,level,player,new Location(level,event.getPos()),0)
+                || !level.getBlockState(event.getPos().above()).isAir()
+                && RegionHelper.handleEventCancellation(event,level,player,new Location(level,event.getPos().above()),0)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void checkHarmfulEffect(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicable event) {
+        if (!com.ashley.cplots.api.util.helper.PlotEffectRules.allows(event.getEffectSource(),event.getEntity(),event.getEffectInstance().getEffect().value()))
+            event.setResult(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkBucketUse(PlayerInteractEvent.RightClickItem event) {
+        Player player = event.getEntity();
+        if (com.ashley.cplots.packet.PacketAccess.isAdministrator(player) || !(event.getItemStack().getItem() instanceof BucketItem bucket)) return;
+        boolean empty = bucket.content == net.minecraft.world.level.material.Fluids.EMPTY;
+        var start = player.getEyePosition();
+        var end = start.add(player.getLookAngle().scale(player.blockInteractionRange()));
+        var hit = event.getLevel().clip(new net.minecraft.world.level.ClipContext(start, end,
+                net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                empty ? net.minecraft.world.level.ClipContext.Fluid.SOURCE_ONLY : net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
+        BlockPos target = hit.getBlockPos();
+        boolean denied = RegionHelper.handleEventCancellation(event, event.getLevel(), player, new Location(event.getLevel(), target), 2);
+        if (empty) {
+            denied |= RegionHelper.handleEventCancellation(event, event.getLevel(), player, new Location(event.getLevel(), target), 0);
+        } else {
+            var state = event.getLevel().getBlockState(target);
+            boolean waterlog = state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlockContainer container
+                    && container.canPlaceLiquid(player, event.getLevel(), target, state, bucket.content);
+            BlockPos destination = waterlog ? target : target.relative(hit.getDirection());
+            var location = new Location(event.getLevel(), destination);
+            denied |= RegionHelper.handleEventCancellation(event, event.getLevel(), player, location, 2)
+                    | RegionHelper.handleEventCancellation(event, event.getLevel(), player, location, 1);
+            var replaced = event.getLevel().getBlockState(destination);
+            if (!waterlog && !replaced.isAir() && !replaced.liquid() && replaced.canBeReplaced(bucket.content))
+                denied |= RegionHelper.handleEventCancellation(event, event.getLevel(), player, location, 0);
+        }
+        if (denied) { event.setCanceled(true); event.setCancellationResult(InteractionResult.FAIL); sendErrorMessage(player); }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkExplosion(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate event) {
+        var level = event.getLevel();
+        if (level.isClientSide) return;
+        Player owner = event.getExplosion().getIndirectSourceEntity() instanceof Player player ? player : null;
+        event.getAffectedBlocks().removeIf(pos -> RegionHelper.handleEventCancellation(event, level, owner, new Location(level, pos), 0)
+                || owner != null && level.getBlockEntity(pos) instanceof com.ashley.ceconomy.api.security.ISecuredBlock secured
+                && new com.ashley.cplots.compat.EconomyPlots().checkAccess(owner, level, pos, secured,
+                        com.ashley.ceconomy.api.security.SecurityAction.BREAK) == com.ashley.ceconomy.api.security.SecurityDecision.DENY);
+        // Non-living targets never reach LivingIncomingDamageEvent, including item frames and vehicles.
+        // Ownerless blasts are judged as an anonymous actor, exactly like their block damage above.
+        event.getAffectedEntities().removeIf(entity -> !(entity instanceof net.minecraft.world.entity.LivingEntity)
+                && RegionHelper.handleEventCancellation(event, level, owner, new Location(entity), 3));
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkPiston(net.neoforged.neoforge.event.level.PistonEvent.Pre event) {
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        boolean extend = event.getPistonMoveType().isExtend;
+        var head = event.getFaceOffsetPos();
+        var base = event.getPos();
+        // A piston inside a typed plot was placed by someone with build rights there; it may move blocks within that plot.
+        java.util.function.Predicate<BlockPos> ownPlot = pos -> com.ashley.cplots.api.util.helper.PlotFluidRules.sameTypedPlot(level, base, pos);
+        if (!ownPlot.test(head) && RegionHelper.handleEventCancellation(event, level, null, new Location(level, head), extend ? 1 : 0)) {
+            event.setCanceled(true); return;
+        }
+        // A normal retracting piston removes its head without pulling the block two cells away.
+        if (!extend && event.getState().getBlock() instanceof com.ashley.cplots.mixin.PistonBaseBlockAccessor piston && !piston.cplots$isSticky()) return;
+        var resolver = event.getStructureHelper();
+        if (!extend && resolver != null) ((com.ashley.cplots.api.util.helper.PistonResolverPreview)resolver).cplots$previewRetraction();
+        if (resolver == null || !resolver.resolve()) return; // Vanilla will reject an impossible movement.
+        Direction movement = extend ? event.getDirection() : event.getDirection().getOpposite();
+        for (var pos : resolver.getToPush()) {
+            if (ownPlot.test(pos) && ownPlot.test(pos.relative(movement))) continue;
+            if (RegionHelper.handleEventCancellation(event, level, null, new Location(level,pos), 0)
+                    || RegionHelper.handleEventCancellation(event, level, null, new Location(level,pos.relative(movement)), 1)) {
+                event.setCanceled(true); return;
+            }
+        }
+        for (var pos : resolver.getToDestroy()) if (!ownPlot.test(pos) && RegionHelper.handleEventCancellation(event, level, null, new Location(level,pos), 0)) {
+            event.setCanceled(true); return;
+        }
+    }
+
+    /** Pets act for their owner. Returns the player behind an attack, or null for nobody/another mob. */
+    private static Player attackingPlayer(Entity entity) {
+        if (entity instanceof Player player) return player;
+        return entity instanceof net.minecraft.world.entity.OwnableEntity pet && pet.getOwner() instanceof Player owner ? owner : null;
+    }
+
+    /** Whether the attacker (null = anonymous: redstone TNT, dispensers) may not harm the target here. */
+    private static boolean deniesHarm(Event event, Player attacker, Entity target) {
+        if (target instanceof Player victim) {
+            if (attacker == null) return RegionHelper.resolveRule(new Location(victim), victim, 5) != RegionRuleSet.RuleOverrideType.ALLOW;
+            return attacker != victim && !RegionHelper.allowsPvp(attacker, victim); // Your own TNT/arrows still hurt you.
+        }
+        return RegionHelper.handleEventCancellation(event, target.level(), attacker, new Location(target), 3);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkDamage(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
+        var target = event.getEntity();
+        if (target.level().isClientSide) return;
+        var source = event.getSource();
+        Player attacker = attackingPlayer(source.getEntity());
+        if (source.getEntity() == null) {
+            // Nobody owns redstone/dispenser TNT, ownerless projectiles or potion clouds.
+            // Treat them as an anonymous attacker: players are only exposed where PvP is allowed.
+            var direct = source.getDirectEntity();
+            boolean anonymousAttack = source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)
+                    || direct instanceof net.minecraft.world.entity.projectile.Projectile
+                    || direct instanceof net.minecraft.world.entity.item.PrimedTnt
+                    || direct instanceof net.minecraft.world.entity.AreaEffectCloud;
+            if (anonymousAttack && deniesHarm(event, null, target)) event.setCanceled(true);
+            return;
+        }
+        if (attacker == null) return; // Hostile mobs and other non-player attackers keep vanilla behaviour.
+        if (deniesHarm(event, attacker, target)) {
+            event.setCanceled(true);
+            if (source.getEntity() == attacker) sendErrorMessage(attacker);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkExplosionKnockback(net.neoforged.neoforge.event.level.ExplosionKnockbackEvent event) {
+        // Cancelled damage still launches the victim (e.g. a wind charge off a ledge); deny the push too.
+        if (event.getLevel().isClientSide) return;
+        Entity cause = event.getExplosion().getIndirectSourceEntity();
+        Player attacker = attackingPlayer(cause);
+        if (cause != null && attacker == null) return; // Mob-caused blasts keep vanilla behaviour.
+        if (deniesHarm(event, attacker, event.getAffectedEntity())) event.setKnockbackVelocity(net.minecraft.world.phys.Vec3.ZERO);
+    }
 
     //-----------------------------------------------------------------------------------------------------------------------------------------------\\
 
@@ -56,6 +193,15 @@ public class RegionProtectorEvents {
         Level level = (Level) event.getLevel();
         Location location = new Location(level, event.getPos());
         Player player = event.getPlayer();
+        var control=level.getBlockState(event.getPos());
+        if ((control.is(com.ashley.cplots.registry.BlockRegistry.REGION_PROTECTOR.get())
+                || control.is(com.ashley.cplots.registry.BlockRegistry.RENT_ACCEPTOR.get())
+                || control.is(com.ashley.cplots.registry.BlockRegistry.MINE_GENERATOR.get()))
+                && !com.ashley.cplots.packet.PacketAccess.isAdministrator(player)) { event.setCanceled(true); sendErrorMessage(player); return; }
+
+        if (level.getBlockEntity(event.getPos()) instanceof com.ashley.ceconomy.api.security.ISecuredBlock secured
+                && new com.ashley.cplots.compat.EconomyPlots().checkAccess(player,level,event.getPos(),secured,com.ashley.ceconomy.api.security.SecurityAction.BREAK)
+                == com.ashley.ceconomy.api.security.SecurityDecision.DENY) { event.setCanceled(true); sendErrorMessage(player); return; }
 
         if (RegionHelper.handleEventCancellation(event, level, player, location, 0)) {
             sendErrorMessage(player);
@@ -82,94 +228,61 @@ public class RegionProtectorEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void checkBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)
+                || !(event.getEntity() instanceof Player player)
+                || com.ashley.cplots.packet.PacketAccess.isAdministrator(player)) return;
 
-        Level level = (Level) event.getLevel();
-        Location location = new Location(level, event.getPos());
-        Entity entity = event.getEntity();
+        // Multi-place events contain the original state of every changed position.
+        // The world already contains the tentative placement; NeoForge rolls it all back on cancellation.
+        var snapshots = event instanceof BlockEvent.EntityMultiPlaceEvent multi
+                ? multi.getReplacedBlockSnapshots() : java.util.List.of(event.getBlockSnapshot());
+        var positions = snapshots.stream().map(net.neoforged.neoforge.common.util.BlockSnapshot::getPos).distinct().toList();
+        boolean deployer = com.ashley.cplots.api.util.helper.PlotDeployerRules.isDeployer(player);
+        var placements = new java.util.IdentityHashMap<RegionProfile, java.util.Set<Block>>();
 
-        if (entity instanceof Player player) {
-
+        // Preflight the complete placement before counting blocks or emitting success messages.
+        for (BlockPos pos : positions) {
+            Location location = new Location(level, pos);
             RegionProfile profile = RegionHelper.getPrioritizedRegionProfile(location, 1);
-            Block blockBeingPlaced = event.getPlacedBlock().getBlock();
-
-            if (player.isCreative()) {
+            if (deployer) {
+                // Deployers are judged by the deployer rules, but still obey trading-post and block limits below.
+                if (!com.ashley.cplots.api.util.helper.PlotDeployerRules.allows(player, location, 1)) { event.setCanceled(true); return; }
+            } else if (RegionHelper.handleEventCancellation(event, level, player, location, 1)) {
+                event.setCanceled(true); sendErrorMessage(player); return;
+            }
+            Block block = level.getBlockState(pos).getBlock();
+            if (profile != null && profile.getType() == RegionProfile.Type.RESIDENTIAL && block instanceof TradingPostBlock) {
+                event.setCanceled(true);
+                sendErrorMessage(player, "You cannot place a Trading Post in a residential plot!");
                 return;
             }
+            if (profile != null) placements.computeIfAbsent(profile, ignored -> new java.util.HashSet<>()).add(block);
+        }
 
-            if (profile != null) {
-
-                //DEPLOYER CONDITION
-                if (CPlots.isModLoaded("create")) {
-                    if (player instanceof DeployerFakePlayer deployer) {
-                        if (profile.getType() == RegionProfile.Type.NONE) {
-                            event.setCanceled(true);
-                        }
-                        return;
-                    }
+        // Count a given block/plot pair only once for the entire placement.
+        var warnings = new java.util.ArrayList<String>();
+        for (var placement : placements.entrySet()) for (Block block : placement.getValue()) {
+            RegionProfile profile = placement.getKey();
+            var limitEntry = PlotBlockPlaceLimitFile.getEntry(block);
+            if (limitEntry == null) continue;
+            try {
+                AABB region = profile.getRegion();
+                long limit = limitEntry.getLimit(PlotBlockCounter.volume(region));
+                long count = PlotBlockCounter.count(level, region, block, limit);
+                if (count > limit) {
+                    event.setCanceled(true);
+                    sendErrorMessage(player, block.getName().getString() + " Limit Reached: maximum " + limit);
+                    return;
                 }
-
-                if (profile.getType() == RegionProfile.Type.RESIDENTIAL) {
-
-                    if (blockBeingPlaced instanceof TradingPostBlock) {
-                        player.displayClientMessage(Component.literal(ChatFormatting.RED + "You cannot place a Trading Post in a residential plot!"), false);
-                        event.setCanceled(true);
-                        return;
-                    }
-                }
-
-                //COUNT BLOCK LIMIT
-                PlotBlockPlaceLimitFile.BlockPlaceLimitEntry limitEntry = PlotBlockPlaceLimitFile.getEntry(blockBeingPlaced);
-
-                if (limitEntry != null) {
-
-                    AABB region = profile.getRegion();
-                    int blockLimit = limitEntry.getLimit(profile.getSize().getX() * profile.getSize().getY() * profile.getSize().getZ());
-                    int blockCount = 0;
-
-                    for (int x = 0; x < region.getXsize(); x++) {
-                        for (int y = 0; y < region.getYsize(); y++) {
-                            for (int z = 0; z < region.getZsize(); z++) {
-
-                                int xRelative = (int) region.minX + x;
-                                int yRelative = (int) region.minY + y;
-                                int zRelative = (int) region.minZ + z;
-
-                                BlockState blockStateInPlot = level.getBlockState(new BlockPos(xRelative, yRelative, zRelative));
-                                Block blockInPlot = blockStateInPlot.getBlock();
-
-                                if (blockInPlot == blockBeingPlaced) {
-
-                                   // if (CPlots.isModLoaded("ccrime") && blockInPlot instanceof BlockBushPlant) {
-
-                                   //     if (!blockStateInPlot.getValue(BlockBushPlant.ROOT)) {
-                                   //         continue;
-                                  //      }
-                                  //  }
-
-                                  //  blockCount++;
-                                }
-
-                                if (blockCount > blockLimit) {
-                                    sendErrorMessage(player, blockBeingPlaced.getName().getString() + " Limit Reached: " + (blockCount - 1) + " / " + blockLimit);
-                                    event.setCanceled(true);
-                                    return;
-                                }
-                            }
-                        }
-                    }
-
-                    sendWarnMessage(player, blockBeingPlaced.getName().getString() + " Limit: " + blockCount + " / " + blockLimit);
-                }
-            }
-
-            if (RegionHelper.handleEventCancellation(event, level, player, location, 1)) {
-                event.setCanceled(true);
-                sendErrorMessage(player);
+                warnings.add(block.getName().getString() + " Limit: " + count + " / " + limit);
+            } catch (ArithmeticException overflow) {
+                event.setCanceled(true); sendErrorMessage(player, "Plot volume is too large to verify placement limits."); return;
+            } catch (IllegalArgumentException unavailable) {
+                event.setCanceled(true); sendErrorMessage(player, unavailable.getMessage()); return;
             }
         }
+        for (String warning : warnings) sendWarnMessage(player, warning);
     }
-
-
 
     //-----------------------------------------------------------------------------------------------------------------------------------------------\\
 
@@ -184,15 +297,20 @@ public class RegionProtectorEvents {
         ItemStack mainHand = player.getMainHandItem();
         ItemStack offHand = player.getOffhandItem();
 
-        LogHelper.log(CPlotsRef.MODNAME, location.getBlock());
+        // Trading is public; CEconomy's CONFIGURE checks still protect stock and settings.
+        if (location.getBlockEntity() instanceof TradingPostBlockEntity) return;
+
+        if (level.getBlockEntity(event.getPos()) instanceof com.ashley.ceconomy.api.security.ISecuredBlock secured
+                && new com.ashley.cplots.compat.EconomyPlots().checkAccess(player,level,event.getPos(),secured,com.ashley.ceconomy.api.security.SecurityAction.USE)
+                == com.ashley.ceconomy.api.security.SecurityDecision.DENY) { event.setCanceled(true); event.setCancellationResult(InteractionResult.FAIL); sendErrorMessage(player); return; }
 
         // BACKPACK CONDITION (Only if Sophisticated Backpacks is installed)
         if (CPlots.isModLoaded("sophisticatedbackpacks")) {
-            if (location.getBlock() instanceof BackpackBlock && player.isShiftKeyDown()) {
+            if (com.ashley.cplots.api.util.helper.ModCompat.isInstance(location.getBlock(), "net.p3pp3rf1y.sophisticatedbackpacks.backpack.BackpackBlock") && player.isShiftKeyDown()) {
                 // CHECK BLOCK BREAK
                 if (RegionHelper.handleEventCancellation(event, level, player, location, 0)) {
-                    event.setUseBlock(Event.Result.DENY);
-                    event.setUseItem(Event.Result.DENY);
+                    event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                    event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
                     event.setCanceled(true);
                     sendErrorMessage(player);
                 }
@@ -202,12 +320,10 @@ public class RegionProtectorEvents {
 
         // DEPLOYER CONDITION (Only if Create is installed)
         if (CPlots.isModLoaded("create")) {
-            if (player instanceof DeployerFakePlayer deployer) {
-                RegionProfile profile = RegionHelper.getPrioritizedRegionProfile(location, 2);
-
-                if (profile != null && profile.getType() == RegionProfile.Type.NONE) {
-                    event.setUseBlock(Event.Result.DENY);
-                    event.setUseItem(Event.Result.DENY);
+            if (com.ashley.cplots.api.util.helper.PlotDeployerRules.isDeployer(player)) {
+                if (!com.ashley.cplots.api.util.helper.PlotDeployerRules.allows(player, location, 2)) {
+                    event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                    event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
                     event.setCanceled(true);
                     sendErrorMessage(player);
                 }
@@ -215,11 +331,11 @@ public class RegionProtectorEvents {
             }
 
             // CREATE WRENCH CONDITION
-            if (mainHand.getItem() instanceof WrenchItem && player.isCrouching()) {
+            if (com.ashley.cplots.api.util.helper.ModCompat.isInstance(mainHand.getItem(), "com.simibubi.create.content.equipment.wrench.WrenchItem") && player.isCrouching()) {
                 // CHECK BLOCK BREAK
                 if (RegionHelper.handleEventCancellation(event, level, player, location, 0)) {
-                    event.setUseBlock(Event.Result.DENY);
-                    event.setUseItem(Event.Result.DENY);
+                    event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                    event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
                     event.setCanceled(true);
                     sendErrorMessage(player);
                 }
@@ -230,6 +346,20 @@ public class RegionProtectorEvents {
         // RENT ACCEPTOR CONDITION
         if (location.getBlockEntity() instanceof RentAcceptorBlockEntity) {
             return; // Skip further checks for rent acceptors
+        }
+
+        // Items that put an entity into the cell in front of the clicked face must be allowed to place there too.
+        var held = player.getItemInHand(event.getHand()).getItem();
+        if (event.getFace() != null && (held instanceof net.minecraft.world.item.SpawnEggItem || held instanceof net.minecraft.world.item.ArmorStandItem
+                || held instanceof net.minecraft.world.item.MinecartItem || held instanceof net.minecraft.world.item.EndCrystalItem)
+                && RegionHelper.handleEventCancellation(event, level, player, new Location(level, event.getPos().relative(event.getFace())), 1)) {
+            event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
+            if (RegionHelper.handleEventCancellation(event, level, player, location, 2)) {
+                event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                event.setCanceled(true);
+            }
+            sendErrorMessage(player);
+            return;
         }
 
         boolean foundAllow = false;
@@ -249,20 +379,23 @@ public class RegionProtectorEvents {
         }
 
         if (foundAllow) {
-            // Interaction is allowed only if the player is crouching and holding a BlockItem
-            if (!(player.getItemInHand(event.getHand()).getItem() instanceof BlockItem) || !player.isCrouching()) {
+            // Secondary use is Shift, not the crouching pose forced by a low ceiling.
+            if (!(player.getItemInHand(event.getHand()).getItem() instanceof BlockItem) || !player.isSecondaryUseActive()) {
                 if (RegionHelper.handleEventCancellation(event, level, player, location, 2)) {
-                    event.setUseBlock(Event.Result.DENY);
-                    event.setUseItem(Event.Result.DENY);
+                    event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                    event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
                     event.setCanceled(true);
                     sendErrorMessage(player, "Couldn't place! Try crouching.");
                 }
+            } else if (RegionHelper.handleEventCancellation(event, level, player, location, 2)) {
+                // Only the placement path is allowed. Also handles items that bypass vanilla sneak-use.
+                event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
             }
         } else {
             // Interaction is denied if no adjacent block allows it
             if (RegionHelper.handleEventCancellation(event, level, player, location, 2)) {
-                event.setUseBlock(Event.Result.DENY);
-                event.setUseItem(Event.Result.DENY);
+                event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                event.setUseItem(net.neoforged.neoforge.common.util.TriState.FALSE);
                 event.setCanceled(true);
                 sendErrorMessage(player);
             }
@@ -270,47 +403,6 @@ public class RegionProtectorEvents {
     }
 
 
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void checkBucketUse(FillBucketEvent event) {
-
-        // Get the level (world) from the event
-        Level level = event.getLevel();
-
-        // Convert the Vec3 from the target to a BlockPos
-        BlockPos locationPos = new BlockPos(
-                (int) event.getTarget().getLocation().x(),
-                (int) event.getTarget().getLocation().y(),
-                (int) event.getTarget().getLocation().z()
-        );
-
-        // Get the player entity from the event
-        Player player = event.getEntity();
-
-        // Check if the player is in creative mode
-        if (player.isCreative()) {
-            return;
-        }
-
-        // Call the checkBucket method
-        checkBucket(event, level, new Location(level, locationPos), player, InteractionHand.MAIN_HAND);
-    }
-
-
-    private void checkBucket(FillBucketEvent event, Level level, Location location, Player player, InteractionHand hand) {
-
-        if (player.getItemInHand(hand).getItem() instanceof BucketItem bucket) {
-
-            if (RegionHelper.handleEventCancellation(event, level, player, location, 2)) {
-                sendErrorMessage(player);
-                event.setCanceled(true);
-            }
-        }
-
-        else if (hand == InteractionHand.MAIN_HAND) checkBucket(event, level, location, player, InteractionHand.OFF_HAND);
-    }
-
-    //-----------------------------------------------------------------------------------------------------------------------------------------------\\
 
     //RULE 3: ENTITY HURTING CHECKS
 
@@ -325,12 +417,12 @@ public class RegionProtectorEvents {
         Location location = new Location(target);
 
         // Check if the target is from the Car mod
-        if (CPlots.isModLoaded("car") && target instanceof EntityCarBase) {
+        if (CPlots.isModLoaded("car") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(target, "de.maxhenkel.car.entity.car.base.EntityCarBase")) {
             return;
         }
 
         // Check if the target is from the SimplePlanes mod
-        if (CPlots.isModLoaded("simpleplanes") && target instanceof PlaneEntity) {
+        if (CPlots.isModLoaded("simpleplanes") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(target, "xyz.przemyk.simpleplanes.entities.PlaneEntity")) {
             return;
         }
 
@@ -344,30 +436,53 @@ public class RegionProtectorEvents {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void checkArrowImpact(ProjectileImpactEvent event) {
-        Entity projectile = event.getEntity();
+    public void checkProjectileBlockHit(ProjectileImpactEvent event) {
+        var projectile = event.getProjectile();
+        if (projectile.level().isClientSide || !(event.getRayTraceResult() instanceof net.minecraft.world.phys.BlockHitResult hit)) return;
+        Player actor = projectile.getOwner() instanceof Player player ? player : null;
+        if (actor == null && projectile.getOwner() != null) return; // Mob projectiles keep vanilla behaviour.
+        if (actor != null && com.ashley.cplots.packet.PacketAccess.isAdministrator(actor)) return;
+        Level level = projectile.level();
+        BlockPos pos = hit.getBlockPos();
+        Block block = level.getBlockState(pos).getBlock();
+        boolean denied;
+        if (projectile instanceof net.minecraft.world.entity.projectile.SmallFireball) {
+            // Fire charges place fire in front of the face they hit.
+            BlockPos fire = pos.relative(hit.getDirection());
+            denied = actor == null ? !com.ashley.cplots.api.util.helper.PlotEnvironmentRules.allows(level, fire, 1)
+                    : RegionHelper.handleEventCancellation(event, level, actor, new Location(level, fire), 1);
+        } else if (block instanceof net.minecraft.world.level.block.DecoratedPotBlock || block instanceof net.minecraft.world.level.block.ChorusFlowerBlock
+                || block instanceof net.minecraft.world.level.block.PointedDripstoneBlock || block instanceof net.minecraft.world.level.block.TntBlock) {
+            denied = RegionHelper.handleEventCancellation(event, level, actor, new Location(level, pos), 0);
+        } else if (block instanceof net.minecraft.world.level.block.AbstractCandleBlock || block instanceof net.minecraft.world.level.block.CampfireBlock
+                || block instanceof net.minecraft.world.level.block.ButtonBlock || block instanceof net.minecraft.world.level.block.BellBlock
+                || block instanceof net.minecraft.world.level.block.LightningRodBlock) {
+            denied = RegionHelper.handleEventCancellation(event, level, actor, new Location(level, pos), 2);
+        } else return;
+        if (!denied) return;
+        event.setCanceled(true);
+        // A cancelled hit would otherwise keep flying into the block; return arrows and tridents as items.
+        if (projectile instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow
+                && arrow.pickup == net.minecraft.world.entity.projectile.AbstractArrow.Pickup.ALLOWED)
+            arrow.spawnAtLocation(arrow.getPickupItemStackOrigin().copy());
+        projectile.discard();
+        if (actor != null) sendErrorMessage(actor);
+    }
 
-        // Only handle Arrow projectiles
-        if (projectile instanceof net.minecraft.world.entity.projectile.Arrow arrow) {
-            Level level = projectile.getCommandSenderWorld();
-
-            // Check if the projectile hit an entity
-            if (event.getRayTraceResult() instanceof EntityHitResult entityHitResult) {
-                Entity target = entityHitResult.getEntity();
-                Location location = new Location(target);
-
-                // Get the shooter (owner) of the arrow
-                Entity shooterEntity = arrow.getOwner();
-
-                // Ensure the shooter exists and is a player
-                if (shooterEntity instanceof Player player) {
-                    // Check if Rule 3 applies to this interaction
-                    if (RegionHelper.handleEventCancellation(event, level, player, location, 3)) {
-                        sendErrorMessage(player);
-                        event.setCanceled(true);
-                    }
-                }
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void checkNonPlayerProjectileImpact(ProjectileImpactEvent event) {
+        // Non-living targets never reach LivingIncomingDamageEvent; guard every projectile type here.
+        if (!(event.getRayTraceResult() instanceof EntityHitResult hit) || hit.getEntity() instanceof Player) return;
+        var owner = event.getProjectile().getOwner();
+        if (owner instanceof Player player) {
+            if (RegionHelper.handleEventCancellation(event, hit.getEntity().level(), player, new Location(hit.getEntity()), 3)) {
+                sendErrorMessage(player);
+                event.setCanceled(true);
             }
+        } else if (owner == null && !(hit.getEntity() instanceof net.minecraft.world.entity.LivingEntity)
+                // Dispensed arrows and other ownerless shots: frames, paintings and vehicles are judged anonymously.
+                && RegionHelper.handleEventCancellation(event, hit.getEntity().level(), null, new Location(hit.getEntity()), 3)) {
+            event.setCanceled(true);
         }
     }
 
@@ -380,18 +495,20 @@ public class RegionProtectorEvents {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void checkEntityInteract(PlayerInteractEvent.EntityInteract event) {
 
+        if (isPublicNpc(event.getTarget())) return;
+
         // Retrieve the level (world) and player from the event
         Level level = event.getLevel(); // Updated for Forge 1.20.1
         Location location = new Location(level, event.getPos());
         Player player = event.getEntity();
 
         // Check if the target is from the Car mod
-        if (CPlots.isModLoaded("car") && event.getTarget() instanceof EntityCarBase) {
+        if (CPlots.isModLoaded("car") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(event.getTarget(), "de.maxhenkel.car.entity.car.base.EntityCarBase")) {
             return;
         }
 
         // Check if the target is from the SimplePlanes mod
-        if (CPlots.isModLoaded("simpleplanes") && event.getTarget() instanceof PlaneEntity) {
+        if (CPlots.isModLoaded("simpleplanes") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(event.getTarget(), "xyz.przemyk.simpleplanes.entities.PlaneEntity")) {
             return;
         }
 
@@ -401,13 +518,8 @@ public class RegionProtectorEvents {
         }
 
         // Deployer condition (Only if Create mod is installed)
-        if (CPlots.isModLoaded("create") && player instanceof DeployerFakePlayer deployer) {
-            RegionProfile profile = RegionHelper.getPrioritizedRegionProfile(location, 4);
-
-            if (profile != null && profile.getType() == RegionProfile.Type.NONE) {
-                event.setCanceled(true);
-            }
-
+        if (com.ashley.cplots.api.util.helper.PlotDeployerRules.isDeployer(player)) {
+            if (!com.ashley.cplots.api.util.helper.PlotDeployerRules.allows(player, location, 4)) event.setCanceled(true);
             return;
         }
 
@@ -424,18 +536,20 @@ public class RegionProtectorEvents {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void checkEntityInteract(PlayerInteractEvent.EntityInteractSpecific event) {
 
+        if (isPublicNpc(event.getTarget())) return;
+
         // Retrieve the level (world) and player from the event
         Level level = event.getLevel(); // Updated for Forge 1.20.1
         Location location = new Location(level, event.getPos());
         Player player = event.getEntity();
 
         // Check if the target is from the Car mod
-        if (CPlots.isModLoaded("car") && event.getTarget() instanceof EntityCarBase) {
+        if (CPlots.isModLoaded("car") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(event.getTarget(), "de.maxhenkel.car.entity.car.base.EntityCarBase")) {
             return;
         }
 
         // Check if the target is from the SimplePlanes mod
-        if (CPlots.isModLoaded("simpleplanes") && event.getTarget() instanceof PlaneEntity) {
+        if (CPlots.isModLoaded("simpleplanes") && com.ashley.cplots.api.util.helper.ModCompat.isInstance(event.getTarget(), "xyz.przemyk.simpleplanes.entities.PlaneEntity")) {
             return;
         }
 
@@ -454,58 +568,23 @@ public class RegionProtectorEvents {
 
     //RULE 5: PVP CHECKS
 
+    private static boolean isPublicNpc(Entity target) {
+        return com.ashley.cplots.api.util.helper.ModCompat.isInstance(target, "noppes.npcs.entity.EntityNPCInterface");
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void checkPVP(AttackEntityEvent event) {
-
-        Entity targetEntity = event.getTarget();
-        Entity sourceEntity = event.getEntity();
-
-        if (!(targetEntity instanceof Player) || !(sourceEntity instanceof Player sourcePlayer)) {
-            return;
-        }
-
-        Location targetLocation = new Location(targetEntity);
-        Location sourceLocation = new Location(sourceEntity);
-
-        RegionProfile targetProfile = RegionHelper.getPrioritizedRegionProfile(targetLocation, 5);
-        RegionProfile sourceProfile = RegionHelper.getPrioritizedRegionProfile(sourceLocation, 5);
-
-        if (targetProfile != null && targetProfile.getRuleSet().ruleSets[5] == RegionRuleSet.RuleOverrideType.PREVENT) {
-            sendErrorMessage(sourcePlayer);
-            event.setCanceled(true);
-            return;
-        }
-
-        if (sourceProfile != null && sourceProfile.getRuleSet().ruleSets[5] == RegionRuleSet.RuleOverrideType.PREVENT) {
-            sendErrorMessage(sourcePlayer);
-            event.setCanceled(true);
+        if (event.getTarget() instanceof Player && event.getEntity() instanceof Player player && !RegionHelper.allowsPvp(player, event.getTarget())) {
+            event.setCanceled(true); sendErrorMessage(player);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void checkProjectileImpact(ProjectileImpactEvent event) {
-
-        // Retrieve the projectile entity
-        Entity projectile = event.getEntity();
-
-        // Get the level (world) from the projectile
-        Level level = projectile.level(); // Updated for Forge 1.20.1
-
-        // Convert the Vec3 position from the RayTraceResult to a BlockPos
-        BlockPos locationPos = new BlockPos(
-                (int) event.getRayTraceResult().getLocation().x(),
-                (int) event.getRayTraceResult().getLocation().y(),
-                (int) event.getRayTraceResult().getLocation().z()
-        );
-
-        // Create a Location object
-        Location location = new Location(level, locationPos);
-
-        // Handle region interaction cancellation
-        if (RegionHelper.handleEventCancellation(event, level, null, location, 5)) {
-            // Even though setCanceled is deprecated, it remains functional
-            event.setCanceled(true);
-        }
+        if (event.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile projectile
+                && projectile.getOwner() instanceof Player shooter
+                && event.getRayTraceResult() instanceof EntityHitResult hit && hit.getEntity() instanceof Player
+                && !RegionHelper.allowsPvp(shooter, hit.getEntity())) event.setCanceled(true);
     }
 
     //-----------------------------------------------------------------------------------------------------------------------------------------------\\
@@ -516,7 +595,9 @@ public class RegionProtectorEvents {
     public void checkSetSpawn(PlayerSetSpawnEvent event) {
 
         Player player = event.getEntity(); // Use getEntity() to get the player
-        Level level = player.level(); // Use level() for the player's world
+        if (player.level().isClientSide) return;
+        Level level = player.getServer().getLevel(event.getSpawnLevel());
+        if (level == null) return;
         BlockPos spawnPos = event.getNewSpawn();
 
         // If the spawn position is null, exit early
@@ -529,7 +610,7 @@ public class RegionProtectorEvents {
         RegionProfile profile = RegionHelper.getPrioritizedRegionProfile(location, 2);
 
         // Allow creative players to bypass this restriction
-        if (player.isCreative()) {
+        if (com.ashley.cplots.packet.PacketAccess.isAdministrator(player)) {
             return;
         }
 

@@ -3,8 +3,8 @@ package com.ashley.cplots.screen.menu;
 import com.ashley.cplots.api.util.RentAcceptorWrapper;
 import com.ashley.cplots.block.entity.RentAcceptorBlockEntity;
 import com.ashley.cplots.registry.ScreenHandlerTypeRegistry;
-import com.calemi.ccore.api.blockentity.BaseContainerBlockEntity;
-import com.calemi.ccore.api.menu.MenuBlockBase;
+import com.ashley.cplots.api.util.BlockEntityContainerBase;
+import com.ashley.cplots.api.menu.MenuBlockBase;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Inventory;
 

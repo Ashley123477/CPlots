@@ -11,7 +11,7 @@ import net.minecraft.world.damagesource.DamageType;
 public class DamageSourceRegistry {
 
     // Custom damage type resource location
-    public static final ResourceLocation COMBAT_LOG_ID = new ResourceLocation("cplots", "combat_log");
+    public static final ResourceLocation COMBAT_LOG_ID = ResourceLocation.fromNamespaceAndPath("cplots", "combat_log");
 
     public static DamageSource COMBAT_LOG;
 

@@ -1,7 +1,7 @@
 package com.ashley.cplots.api.util.helper;
 
-import com.ashley.ceconomynextgen.api.security.ISecuredBlock;
-import com.ashley.ceconomynextgen.api.security.SecurityProfile;
+import com.ashley.ceconomy.api.security.ISecuredBlock;
+import com.ashley.ceconomy.api.security.SecurityProfile;
 import com.ashley.cplots.team.RegionTeam;
 import net.minecraft.world.entity.player.Player;
 

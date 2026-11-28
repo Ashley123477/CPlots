@@ -1,19 +1,21 @@
 package com.ashley.cplots.block.entity;
 
+import com.ashley.cplots.api.Location;
+import com.ashley.cplots.api.util.BlockEntityContainerBase;
 import com.ashley.cplots.api.util.helper.NotifyHelper;
+import com.ashley.cplots.api.util.helper.MineRegions;
 import com.ashley.cplots.config.CPlotsConfig;
 import com.ashley.cplots.registry.BlockEntityRegistry;
+import com.ashley.cplots.registry.BlockRegistry;
 import com.ashley.cplots.screen.menu.MineGeneratorMenu;
-import com.calemi.ccore.api.blockentity.BaseContainerBlockEntity;
-import com.calemi.ccore.api.general.Location;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Vec3i;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -21,436 +23,290 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-import java.util.*;
-
-public class MineGeneratorBlockEntity extends BaseContainerBlockEntity {
-
+public class MineGeneratorBlockEntity extends BlockEntityContainerBase implements net.minecraft.world.WorldlyContainer {
     public static final int MAX_TIME_TO_FILL = 20 * 60 * 4;
-    private int remainingTimeToFill = MAX_TIME_TO_FILL;
+    private int remainingTimeToFill = -1;
+    private BlockPos regionOffset = BlockPos.ZERO;
+    private BlockPos regionSize = new BlockPos(16, 16, 16);
+    private boolean outerLayer;
+    private int emptyWarningCooldown;
+    private CompoundTag invalidGeometry;
 
-    private Location regionOffset = new Location(getLevel(), 0, 0, 0);
-    private Location regionSize = new Location(getLevel(), 16, 16, 16);
-
-    private boolean outerLayer = false;
-
-    public MineGeneratorBlockEntity(BlockPos pos, BlockState state) {
-        super(BlockEntityRegistry.MINE_GENERATOR.get(), pos, state);
-        if (getLevel() == null) {
-            System.err.println("Level is null during initialization. Ensure level is set before usage.");
-        }
+    public MineGeneratorBlockEntity(BlockPos pos, BlockState state) { super(BlockEntityRegistry.MINE_GENERATOR.get(), pos, state); }
+    @Override public void onLoad() { super.onLoad(); MineRegions.add(this); }
+    @Override public void setRemoved() { MineRegions.remove(this); cancelWork(); super.setRemoved(); }
+    public void setRegionOffset(Location offset) { cancelWork(); regionOffset = offset.getBlockPos(); markUpdated(); }
+    public BlockPos getRegionOffset() { return regionOffset; }
+    public void setRegionSize(Location size) { cancelWork(); regionSize = size.getBlockPos(); markUpdated(); }
+    public BlockPos getRegionSize() { return regionSize; }
+    public boolean hasOuterLayer() { return outerLayer; }
+    public void setHasOuterLayer(boolean enabled) { cancelWork(); outerLayer = enabled; markUpdated(); }
+    /** Operator repair: preflight every axis before replacing any preserved malformed data. */
+    public boolean setGeometry(BlockPos offset, BlockPos size, boolean shell) {
+        if (!com.ashley.cplots.packet.PacketAccess.validOperationRegion(size) || !com.ashley.cplots.packet.PacketAccess.validGeometry(level, worldPosition, offset, size)) return false;
+        cancelWork();
+        regionOffset = offset.immutable();
+        regionSize = size.immutable();
+        outerLayer = shell;
+        invalidGeometry = null;
+        markUpdated();
+        return true;
     }
-
-    private int emptyInventoryNotificationCooldown = 0; // Cooldown tracker for notifications
-
-    public static void tick(Level level, BlockPos pos, BlockState state, MineGeneratorBlockEntity mineGenerator) {
-        int resetTime = CPlotsConfig.COMMON.mineResetTime.get() * 20; // Config reset time in ticks
-        int quickResetTime = CPlotsConfig.COMMON.lowFillWarningTime.get() * 20; // Config quick reset time in ticks
-        double lowFillThreshold = CPlotsConfig.COMMON.lowFillThreshold.get() / 100.0; // Get the threshold as a fraction
-
-        double currentFillPercentage = Math.round(mineGenerator.getFillPercentage() * 100.0) / 100.0; // Round to 2 decimal places
-
-        // Check if the inventory is empty
-        if (mineGenerator.isInventoryEmpty()) {
-            if (mineGenerator.emptyInventoryNotificationCooldown <= 0) {
-                notifyPlayers(level, pos, "Mine inventory is empty. Unable to operate.");
-                mineGenerator.emptyInventoryNotificationCooldown = 100; // 5 seconds in ticks
-            } else {
-                mineGenerator.emptyInventoryNotificationCooldown--;
-            }
-            return; // Exit early if inventory is empty
-        } else {
-            mineGenerator.emptyInventoryNotificationCooldown = 0; // Reset cooldown if inventory is not empty
-        }
-
-        if (mineGenerator.remainingTimeToFill > 0) {
-            // Notify players during the last 5 seconds of the countdown
-            if (mineGenerator.remainingTimeToFill <= 100 && mineGenerator.remainingTimeToFill % 20 == 0) {
-                int secondsRemaining = mineGenerator.remainingTimeToFill / 20;
-                notifyPlayers(level, pos, "Mine resetting in " + secondsRemaining + " seconds!");
-            }
-
-            mineGenerator.remainingTimeToFill--;
-
-            // Quick reset logic
-            if (currentFillPercentage < lowFillThreshold * 100) { // Use the threshold correctly
-                if (mineGenerator.remainingTimeToFill > quickResetTime) {
-                    mineGenerator.remainingTimeToFill = quickResetTime;
-                    notifyPlayers(level, pos, "Mine is almost empty! Resetting in " + quickResetTime / 20 + " seconds!");
-                }
-            }
-        } else {
-            if (!level.isClientSide) {
-                mineGenerator.resetMine();
-                mineGenerator.remainingTimeToFill = resetTime;
-                notifyPlayers(level, pos, "Mine has been reset. Next reset in " + (resetTime / 20) + " seconds!");
-            }
-        }
-    }
-
-
-
-
-    public boolean isInventoryEmpty() {
-        for (int i = 0; i < getContainerSize(); i++) {
-            if (!getItem(i).isEmpty()) {
-                return false; // Found a non-empty slot
-            }
-        }
-        return true; // All slots are empty
-    }
-
-
-    private static void notifyPlayers(Level level, BlockPos pos, String message) {
-        if (level.isClientSide()) return;
-
-        MineGeneratorBlockEntity blockEntity = (MineGeneratorBlockEntity) level.getBlockEntity(pos);
-        if (blockEntity == null) {
-            System.err.println("BlockEntity is null at " + pos + ". Skipping notification.");
-            return;
-        }
-        AABB region = blockEntity.getRegion();
-        level.getEntitiesOfClass(Player.class, region).forEach(player -> {
-            NotifyHelper.warnChat(player, message);
-        });
-    }
-
-    private void resetMine() {
-        AABB region = getRegion();
-        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-
-        // Get the block's own position to skip it
-        BlockPos selfPos = this.getBlockPos();
-
-        // Apply the outer layer if enabled
-        if (outerLayer) {
-            applyOuterLayer(region, selfPos);
-        }
-
-        // Iterate over the inner region to clear and refill it
-        for (int x = (int) region.minX; x < region.maxX; x++) {
-            for (int y = (int) region.minY; y < region.maxY; y++) {
-                for (int z = (int) region.minZ; z < region.maxZ; z++) {
-                    mutablePos.set(x, y, z);
-
-                    // Skip the mine generator block itself
-                    if (mutablePos.equals(selfPos)) {
-                        continue;
-                    }
-
-                    // Skip outer layer blocks if they were already applied
-                    if (outerLayer && isOnOuterLayer(region, x, y, z)) {
-                        continue;
-                    }
-
-                    // Clear the block
-                    level.setBlock(mutablePos, Blocks.AIR.defaultBlockState(), 2);
-                }
-            }
-        }
-
-        // Refill the inner region with normal logic
-        fillRegion();
-    }
-
-
-    private void applyOuterLayer(AABB region, BlockPos selfPos) {
-        // Get the block from the designated outer layer slot (default: slot 0)
-        ItemStack outerLayerStack = getItem(0);
-        System.out.println("Using outer layer block from slot 0: " + outerLayerStack);
-
-        if (outerLayerStack.isEmpty()) {
-            System.err.println("Outer layer block not defined in slot 0. Skipping outer layer application.");
-            return;
-        }
-
-        Block outerLayerBlock = Block.byItem(outerLayerStack.getItem());
-        if (outerLayerBlock == Blocks.AIR) {
-            System.err.println("Invalid block in slot 0 for outer layer. Skipping.");
-            return;
-        }
-
-        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-
-        // Iterate over the outermost boundary of the region
-        for (int x = (int) region.minX; x < region.maxX; x++) {
-            for (int y = (int) region.minY; y < region.maxY; y++) {
-                for (int z = (int) region.minZ; z < region.maxZ; z++) {
-                    if (isOnOuterLayer(region, x, y, z)) {
-                        mutablePos.set(x, y, z);
-
-                        // Skip the mine generator block itself
-                        if (mutablePos.equals(selfPos)) {
-                            continue;
-                        }
-
-                        // Apply the outer layer block
-                        System.out.println("Placing outer layer block at " + mutablePos);
-                        level.setBlock(mutablePos, outerLayerBlock.defaultBlockState(), 3);
-                    }
-                }
-            }
-        }
-    }
-
-
-    private boolean isOnOuterLayer(AABB region, int x, int y, int z) {
-        return x == region.minX || x == region.maxX - 1 ||
-                y == region.minY || y == region.maxY - 1 ||
-                z == region.minZ || z == region.maxZ - 1;
-    }
-
-
-
-
-    private double getFillPercentage() {
-        AABB region = getRegion();
-
-        // Calculate total number of blocks in the region
-        int totalBlocks = (int) ((region.maxX - region.minX) * (region.maxY - region.minY) * (region.maxZ - region.minZ)) - 1; // Exclude generator itself
-        int filledBlocks = 0;
-
-        // Iterate through the region to count non-air blocks, excluding the generator block
-        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-        BlockPos selfPos = this.getBlockPos();
-
-        for (int x = (int) region.minX; x < region.maxX; x++) {
-            for (int y = (int) region.minY; y < region.maxY; y++) {
-                for (int z = (int) region.minZ; z < region.maxZ; z++) {
-                    mutablePos.set(x, y, z);
-
-                    // Skip the generator block itself
-                    if (mutablePos.equals(selfPos)) {
-                        continue;
-                    }
-
-                    if (!level.getBlockState(mutablePos).isAir()) {
-                        filledBlocks++;
-                    }
-                }
-            }
-        }
-
-        // Avoid division by zero if totalBlocks is zero
-        if (totalBlocks <= 0) {
-            return 0.0;
-        }
-
-        // Calculate the percentage of filled blocks
-        double fillPercentage = (double) filledBlocks / totalBlocks * 100.0;
-
-        //System.out.println("Filled Blocks: " + filledBlocks + " / Total Blocks: " + totalBlocks + " => Fill Percentage: " + fillPercentage + "%");
-
-        return fillPercentage;
-    }
-
-
-
-    public void setRegionOffset(Location offset) {
-        this.regionOffset = offset;
-    }
-
-    public BlockPos getRegionOffset() {
-        return regionOffset.getBlockPos(); // Ensure this returns a valid BlockPos.
-    }
-
-    public void setRegionSize(Location size) {
-        this.regionSize = size;
-    }
-
-    public BlockPos getRegionSize() {
-        return regionSize.getBlockPos(); // Ensure this returns a valid BlockPos.
-    }
-
+    public int getRemainingTimeToFill() { return remainingTimeToFill; }
     public AABB getRegion() {
-        if (getLevel() == null) {
-            System.err.println("Level is null in getRegion(). Returning empty AABB.");
-            return new AABB(BlockPos.ZERO);
+        BlockPos start = worldPosition.offset(regionOffset);
+        return new AABB(Vec3.atLowerCornerOf(start), Vec3.atLowerCornerOf(start.offset(regionSize)));
+    }
+    public void setRegion(AABB region) {
+        BlockPos start = BlockPos.containing(region.minX, region.minY, region.minZ);
+        BlockPos end = BlockPos.containing(Math.ceil(region.maxX), Math.ceil(region.maxY), Math.ceil(region.maxZ));
+        if (!setGeometry(start.subtract(worldPosition), end.subtract(start), outerLayer))
+            throw new IllegalArgumentException("Invalid mine region");
+    }
+    public AABB getRenderBoundingBox() { return getRegion().inflate(2); }
+    private boolean isBoundary(int x, int y, int z) {
+        return x == 0 || y == 0 || z == 0 || x == regionSize.getX() - 1 || y == regionSize.getY() - 1 || z == regionSize.getZ() - 1;
+    }
+    private Map<Block, Integer> palette() {
+        Map<Block, Integer> blocks = new LinkedHashMap<>();
+        for (int slot = outerLayer ? 1 : 0; slot < getContainerSize(); slot++) {
+            ItemStack stack = getItem(slot);
+            if (stack.getItem() instanceof BlockItem item && isMineable(item.getBlock()))
+                blocks.merge(item.getBlock(), stack.getCount(), Integer::sum);
         }
-        Vec3 start = new Vec3(getBlockPos().getX() + regionOffset.getX(),
-                getBlockPos().getY() + regionOffset.getY(),
-                getBlockPos().getZ() + regionOffset.getZ());
-        Vec3 end = new Vec3(start.x + regionSize.getX(),
-                start.y + regionSize.getY(),
-                start.z + regionSize.getZ());
-        return new AABB(start, end);
+        return blocks;
     }
-
-    public void setRegion(AABB aabb) {
-        // Convert the doubles to integers
-        Vec3i start = new Vec3i((int) aabb.minX, (int) aabb.minY, (int) aabb.minZ);
-        Vec3i end = new Vec3i((int) aabb.maxX + 1, (int) aabb.maxY + 1, (int) aabb.maxZ + 1);
-
-        // Subtract the start from the end to calculate size
-        end = end.subtract(start);
-
-        // Subtract the block position from the start to calculate offset
-        start = start.subtract(new Vec3i(getBlockPos().getX(), getBlockPos().getY(), getBlockPos().getZ()));
-
-        // Update region offset and size
-        regionOffset = new Location(level, new BlockPos(start.getX(), start.getY(), start.getZ()));
-        regionSize = new Location(level, new BlockPos(end.getX(), end.getY(), end.getZ()));
+    public boolean isInventoryEmpty() { return palette().isEmpty(); }
+    /** CPlots control blocks would register nested protectors/mines and could never be cleared again. */
+    private static boolean isMineable(Block block) {
+        return block != Blocks.AIR && block != BlockRegistry.REGION_PROTECTOR.get()
+                && block != BlockRegistry.RENT_ACCEPTOR.get() && block != BlockRegistry.MINE_GENERATOR.get();
     }
-
-    public boolean hasOuterLayer() {
-        return outerLayer;
+    private Block shellBlock() { return getItem(0).getItem() instanceof BlockItem item && isMineable(item.getBlock()) ? item.getBlock() : null; }
+    private boolean validLoadedRegion() {
+        if (invalidGeometry != null || level == null || !com.ashley.cplots.packet.PacketAccess.validOperationRegion(regionSize)) return false;
+        if (!com.ashley.cplots.packet.PacketAccess.validGeometry(level,worldPosition,regionOffset,regionSize)) return false;
+        BlockPos start = worldPosition.offset(regionOffset);
+        BlockPos end = start.offset(regionSize).offset(-1, -1, -1);
+        if (start.getY() < level.getMinBuildHeight() || end.getY() >= level.getMaxBuildHeight()) return false;
+        for (int x = start.getX() >> 4; x <= end.getX() >> 4; x++)
+            for (int z = start.getZ() >> 4; z <= end.getZ() >> 4; z++)
+                if (!level.hasChunk(x, z)) return false;
+        return true;
     }
+    private static final int IMMEDIATE_WORK_LIMIT = 1024;
+    public static final int RETRY_DELAY_TICKS = 100;
+    private Work resetWork, fillWork;
+    private double lastFillPercentage = 100;
+    private long retryAfterTick;
 
-    public void setHasOuterLayer(boolean value) {
-        outerLayer = value;
-    }
-
-    private void fillRegion() {
-        Map<Block, Integer> blockCounts = getInventoryBlockCounts();
-        if (blockCounts.isEmpty()) {
-            System.out.println("Inventory is empty. Skipping fillRegion.");
-            return;
+    private final class Work {
+        final BlockPos start = worldPosition.offset(regionOffset);
+        final int volume = regionSize.getX() * regionSize.getY() * regionSize.getZ();
+        final Map<Block, Integer> blocks;
+        final int weight;
+        final Block shell;
+        final boolean announce;
+        int cursor, total, filled;
+        Work(Map<Block, Integer> blocks, Block shell, boolean announce) {
+            this.blocks = blocks;
+            this.weight = blocks == null ? 0 : blocks.values().stream().mapToInt(Integer::intValue).sum();
+            this.shell = shell;
+            this.announce = announce;
         }
-
-        Map<Block, Double> proportions = calculateProportions(blockCounts);
-        List<Block> weightedBlocks = createWeightedBlockList(proportions);
-
-        AABB region = getRegion();
-        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-        Random random = new Random();
-
-        BlockPos selfPos = this.getBlockPos();
-
-        System.out.println("Starting fillRegion. Region: " + region + ", SelfPos: " + selfPos);
-
-        for (int x = (int) region.minX; x < region.maxX; x++) {
-            for (int y = (int) region.minY; y < region.maxY; y++) {
-                for (int z = (int) region.minZ; z < region.maxZ; z++) {
-                    mutablePos.set(x, y, z);
-
-                    // Skip the mine generator block itself
-                    if (mutablePos.equals(selfPos)) {
-                        System.out.println("Skipping self position: " + mutablePos);
-                        continue;
-                    }
-
-                    // Skip the outer layer blocks if the outer layer is enabled
-                    if (outerLayer && isOnOuterLayer(region, x, y, z)) {
-                        System.out.println("Skipping outer layer block at: " + mutablePos);
-                        continue;
-                    }
-
-                    // Place a random block from the weighted list
-                    Block selectedBlock = weightedBlocks.get(random.nextInt(weightedBlocks.size()));
-                    System.out.println("Placing block " + selectedBlock + " at " + mutablePos);
-                    level.setBlock(mutablePos, selectedBlock.defaultBlockState(), 3);
+    }
+    private int resetTicks() { return (int)Math.min(Integer.MAX_VALUE, CPlotsConfig.COMMON.mineResetTime.get() * 20L); }
+    private void cancelWork() {
+        resetWork = fillWork = null;
+        lastFillPercentage = 100;
+        retryAfterTick = 0;
+    }
+    private boolean beginReset(boolean announce) {
+        if (resetWork != null) return true;
+        if (hasUnresolvedInventory() || level == null || level.isClientSide || !validLoadedRegion()) return false;
+        Map<Block, Integer> blocks = palette();
+        if (blocks.isEmpty()) return false;
+        Block shell = shellBlock();
+        if (outerLayer && shell == null) return false;
+        resetWork = new Work(blocks, shell, announce);
+        retryAfterTick = 0;
+        fillWork = null;
+        remainingTimeToFill = 0; // An unload/restart repeats the interrupted pass instead of losing the pending reset.
+        setChanged();
+        return true;
+    }
+    /** Returns whether regeneration was accepted. Small regions complete immediately; large ones are queued. */
+    public boolean resetMine() {
+        if (!beginReset(false)) return false;
+        if (resetWork.volume <= IMMEDIATE_WORK_LIMIT) processWork(IMMEDIATE_WORK_LIMIT);
+        return true;
+    }
+    /** Large regions return their last completed sample while requesting a bounded fresh scan. */
+    public double getFillPercentage() {
+        if (resetWork != null) return lastFillPercentage;
+        if (fillWork == null && level != null && !level.isClientSide && validLoadedRegion()) fillWork = new Work(null, null, false);
+        if (fillWork != null && fillWork.volume <= IMMEDIATE_WORK_LIMIT) processWork(IMMEDIATE_WORK_LIMIT);
+        return lastFillPercentage;
+    }
+    private void checkLowFill() {
+        int quickTicks = (int)Math.min(Integer.MAX_VALUE, CPlotsConfig.COMMON.lowFillWarningTime.get() * 20L);
+        if (resetWork == null && lastFillPercentage < CPlotsConfig.COMMON.lowFillThreshold.get() && remainingTimeToFill > quickTicks) {
+            remainingTimeToFill = quickTicks;
+            notifyPlayers("Mine is almost empty! Resetting in " + quickTicks / 20 + " seconds!");
+            setChanged();
+        }
+    }
+    /** Called by the shared server scheduler. The returned cell count never exceeds the allowance. */
+    public int processWork(int allowance) {
+        if (allowance <= 0 || level == null || level.isClientSide || invalidGeometry != null || hasUnresolvedInventory()
+                || level.getGameTime() < retryAfterTick) return 0;
+        Work work = resetWork != null ? resetWork : fillWork;
+        if (work == null) return 0;
+        boolean resetting = work == resetWork;
+        int used = 0;
+        while (used < allowance && work.cursor < work.volume) {
+            int index = work.cursor;
+            int z = index % regionSize.getZ(), y = index / regionSize.getZ() % regionSize.getY();
+            int x = index / (regionSize.getY() * regionSize.getZ());
+            BlockPos pos = work.start.offset(x, y, z);
+            if (!level.hasChunkAt(pos)) {
+                // Pause before any block access. Never load chunks to finish a background job.
+                retryAfterTick = level.getGameTime() + 20;
+                if (!resetting) fillWork = null;
+                break;
+            }
+            work.cursor++; used++;
+            if (pos.equals(worldPosition) || !resetting && outerLayer && isBoundary(x,y,z)) continue;
+            BlockState current = level.getBlockState(pos);
+            if (!resetting) {
+                work.total++;
+                if (!current.isAir()) work.filled++;
+                continue;
+            }
+            if (current.is(BlockRegistry.REGION_PROTECTOR.get()) || current.is(BlockRegistry.RENT_ACCEPTOR.get())
+                    || current.is(BlockRegistry.MINE_GENERATOR.get())) continue;
+            Block selected = work.shell;
+            if (!outerLayer || !isBoundary(x,y,z)) {
+                int choice = level.random.nextInt(work.weight);
+                for (var entry : work.blocks.entrySet()) {
+                    choice -= entry.getValue();
+                    if (choice < 0) { selected = entry.getKey(); break; }
                 }
             }
+            level.setBlock(pos, selected.defaultBlockState(), 2);
         }
-    }
-
-
-
-    private Map<Block, Integer> getInventoryBlockCounts() {
-        Map<Block, Integer> blockCounts = new HashMap<>();
-
-        // Skip slot 0 if it is being used for the outer layer
-        int startSlot = outerLayer ? 1 : 0;
-
-        for (int slot = startSlot; slot < getContainerSize(); slot++) {
-            ItemStack stack = getItem(slot);
-            if (!stack.isEmpty()) {
-                Block block = Block.byItem(stack.getItem());
-                blockCounts.put(block, blockCounts.getOrDefault(block, 0) + stack.getCount());
+        if (work.cursor == work.volume) {
+            if (resetting) {
+                resetWork = null;
+                lastFillPercentage = 100;
+                remainingTimeToFill = resetTicks();
+                markUpdated();
+                if (work.announce) notifyPlayers("Mine has been reset.");
+            } else {
+                fillWork = null;
+                lastFillPercentage = work.total == 0 ? 100 : work.filled * 100.0 / work.total;
+                checkLowFill();
             }
         }
-
-        return blockCounts;
+        return used;
     }
-
-
-    private Map<Block, Double> calculateProportions(Map<Block, Integer> blockCounts) {
-        Map<Block, Double> proportions = new HashMap<>();
-        int totalItems = blockCounts.values().stream().mapToInt(Integer::intValue).sum();
-
-        for (Map.Entry<Block, Integer> entry : blockCounts.entrySet()) {
-            proportions.put(entry.getKey(), entry.getValue() / (double) totalItems);
-        }
-
-        return proportions;
-    }
-
-    private List<Block> createWeightedBlockList(Map<Block, Double> proportions) {
-        List<Block> weightedList = new ArrayList<>();
-
-        for (Map.Entry<Block, Double> entry : proportions.entrySet()) {
-            int weight = (int) (entry.getValue() * 100); // Scale proportions to weights
-            for (int i = 0; i < weight; i++) {
-                weightedList.add(entry.getKey());
+    public static void tick(Level level, BlockPos pos, BlockState state, MineGeneratorBlockEntity mine) {
+        if (!level.isClientSide && !mine.isRemoved()) MineRegions.add(mine);
+        if (level.isClientSide || mine.invalidGeometry != null || mine.hasUnresolvedInventory()) return;
+        if (mine.remainingTimeToFill < 0) mine.remainingTimeToFill = mine.resetTicks();
+        if (mine.resetWork != null) return;
+        boolean missingShell = mine.outerLayer && mine.shellBlock() == null;
+        if (mine.isInventoryEmpty() || missingShell) {
+            if (mine.emptyWarningCooldown-- <= 0) {
+                mine.notifyPlayers(missingShell && !mine.isInventoryEmpty() ? "Mine outer layer needs a block item in the first slot." : "Mine inventory needs block items.");
+                mine.emptyWarningCooldown = RETRY_DELAY_TICKS;
             }
+            return;
         }
-
-        return weightedList;
+        if (level.getGameTime() % 20 == 0) {
+            if (mine.fillWork == null && level.getGameTime() >= mine.retryAfterTick && mine.validLoadedRegion())
+                mine.fillWork = mine.new Work(null, null, false);
+            if (mine.remainingTimeToFill > 0 && mine.remainingTimeToFill <= 100)
+                mine.notifyPlayers("Mine resetting in " + (mine.remainingTimeToFill + 19) / 20 + " seconds!");
+            mine.setChanged();
+        }
+        if (mine.remainingTimeToFill > 0) mine.remainingTimeToFill--;
+        else if (level.getGameTime() >= mine.retryAfterTick && !mine.beginReset(true)) {
+            mine.retryAfterTick = level.getGameTime() + RETRY_DELAY_TICKS;
+        }
+    }
+    private void notifyPlayers(String message) { level.getEntitiesOfClass(Player.class, getRegion()).forEach(player -> NotifyHelper.warnChat(player, message)); }
+    @Override protected Component getDefaultName() { return Component.translatable("container.mine_generator"); }
+    @Override public int getContainerSize() { return 27; }
+    // Palette editing belongs to the operator menu. Hoppers (including minecarts) use sided container access.
+    @Override public int[] getSlotsForFace(net.minecraft.core.Direction face) { return new int[0]; }
+    @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, net.minecraft.core.Direction face) { return false; }
+    @Override public boolean canTakeItemThroughFace(int slot, ItemStack stack, net.minecraft.core.Direction face) { return false; }
+    @Override public boolean canTakeItem(net.minecraft.world.Container destination, int slot, ItemStack stack) { return false; }
+    @Override public boolean canPlaceItem(int slot, ItemStack stack) { return !isInventorySlotUnresolved(slot) && stack.getItem() instanceof BlockItem; }
+    @org.jetbrains.annotations.Nullable
+    @Override public AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
+        // Vanilla spectators bypass handleUse and provide no block-position payload.
+        if (player.isSpectator()) return null;
+        return new MineGeneratorMenu(id, inventory, this);
+    }
+    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        cancelWork();
+        remainingTimeToFill = tag.contains("Time") ? tag.getInt("Time") : -1;
+        invalidGeometry = null;
+        try {
+            String shell = tag.contains("OuterLayer") ? "OuterLayer" : "HasOuterLayer";
+            if (tag.contains(shell) && (!tag.contains(shell, net.minecraft.nbt.Tag.TAG_BYTE)
+                    || tag.getByte(shell) < 0 || tag.getByte(shell) > 1)) throw new IllegalArgumentException(shell + " must be a boolean byte");
+            boolean loadedShell = tag.getBoolean(shell);
+            BlockPos loadedOffset = readGeometry(tag, "RegionOffset", "RegionOffset", 0, false);
+            // Original RegionEdge already contains dimension counts; never add 1.
+            BlockPos loadedSize = readGeometry(tag, "RegionSize", "RegionEdge", 16, true);
+            outerLayer = loadedShell; regionOffset = loadedOffset; regionSize = loadedSize;
+        } catch (IllegalArgumentException error) {
+            invalidGeometry = new CompoundTag();
+            for (String key : new String[]{"RegionOffset","RegionEdge","HasOuterLayer","OuterLayer","RegionOffsetX","RegionOffsetY","RegionOffsetZ","RegionSizeX","RegionSizeY","RegionSizeZ"}) {
+                if (tag.contains(key)) invalidGeometry.put(key, tag.get(key).copy());
+            }
+            regionOffset = BlockPos.ZERO; regionSize = BlockPos.ZERO; outerLayer = false;
+            com.ashley.cplots.main.CPlots.LOGGER.error("Mine at {} disabled; malformed geometry preserved: {}", worldPosition, error.getMessage());
+        }
     }
 
-    @Override
-    protected MutableComponent getDefaultName() {
-        return Component.translatable("container.mine_generator");
+    private static BlockPos readGeometry(CompoundTag tag, String modern, String legacy, int defaultValue, boolean size) {
+        return new BlockPos(readAxis(tag, legacy, modern, "X", defaultValue, size),
+                readAxis(tag, legacy, modern, "Y", defaultValue, size), readAxis(tag, legacy, modern, "Z", defaultValue, size));
     }
 
-    @Override
-    public int getContainerSize() {
-        return 27;
+    private static int readAxis(CompoundTag tag, String legacy, String modern, String axis, int defaultValue, boolean size) {
+        // Presence, not nonzero/truthiness, prevents a second conversion when
+        // BlockMigrator retains the original compounds alongside canonical fields.
+        String key = modern + axis;
+        CompoundTag selected = tag;
+        if (!tag.contains(key)) {
+            if (!tag.contains(legacy)) return defaultValue;
+            if (!tag.contains(legacy, net.minecraft.nbt.Tag.TAG_COMPOUND)) throw new IllegalArgumentException(legacy + " must be a compound");
+            selected = tag.getCompound(legacy); key = "loc" + axis;
+        }
+        if (!selected.contains(key, net.minecraft.nbt.Tag.TAG_INT)) throw new IllegalArgumentException(key + " must be an integer");
+        int value = selected.getInt(key);
+        if (size && value < 0) throw new IllegalArgumentException(key + " must be nonnegative");
+        return value;
     }
-
-    @Nullable
-    @Override
-    public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
-        return new MineGeneratorMenu(id, inv, this);
-    }
-
-    @Override
-    public void load(CompoundTag tag) {
-        super.load(tag);
-
-        remainingTimeToFill = tag.getInt("Time");
-
-        int offsetX = tag.getInt("RegionOffsetX");
-        int offsetY = tag.getInt("RegionOffsetY");
-        int offsetZ = tag.getInt("RegionOffsetZ");
-        regionOffset = new Location(level, new BlockPos(offsetX, offsetY, offsetZ));
-
-        int sizeX = tag.getInt("RegionSizeX");
-        int sizeY = tag.getInt("RegionSizeY");
-        int sizeZ = tag.getInt("RegionSizeZ");
-        regionSize = new Location(level, new BlockPos(sizeX, sizeY, sizeZ));
-    }
-
-    @Override
-    protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
-
+    @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
         tag.putInt("Time", remainingTimeToFill);
-
-        if (regionOffset != null) {
-            tag.putInt("RegionOffsetX", regionOffset.getX());
-            tag.putInt("RegionOffsetY", regionOffset.getY());
-            tag.putInt("RegionOffsetZ", regionOffset.getZ());
+        if (invalidGeometry != null) {
+            invalidGeometry.getAllKeys().forEach(key -> tag.put(key, invalidGeometry.get(key).copy()));
+            return;
         }
-
-        if (regionSize != null) {
-            tag.putInt("RegionSizeX", regionSize.getX());
-            tag.putInt("RegionSizeY", regionSize.getY());
-            tag.putInt("RegionSizeZ", regionSize.getZ());
-        }
+        tag.putBoolean("OuterLayer", outerLayer);
+        tag.putInt("RegionOffsetX", regionOffset.getX()); tag.putInt("RegionOffsetY", regionOffset.getY()); tag.putInt("RegionOffsetZ", regionOffset.getZ());
+        tag.putInt("RegionSizeX", regionSize.getX()); tag.putInt("RegionSizeY", regionSize.getY()); tag.putInt("RegionSizeZ", regionSize.getZ());
     }
-
-    @Override
-    public AABB getRenderBoundingBox() {
-        if (regionOffset != null && regionSize != null) {
-            BlockPos start = getBlockPos().offset(regionOffset.getBlockPos());
-            BlockPos end = start.offset(regionSize.getBlockPos());
-
-            // Inflate slightly to ensure it's not clipped
-            return new AABB(start, end).inflate(2.0D);
-        }
-        return super.getRenderBoundingBox();
-    }
-
 }
+

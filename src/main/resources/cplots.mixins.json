@@ -1,15 +1,4 @@
-{
-  "required": true,
-  "minVersion": "0.8",
-  "package": "com.ashley.cplots.mixin",
-  "compatibilityLevel": "JAVA_17",
-  "refmap": "cplots.refmap.json",
-  "plugin": "com.ashley.cplots.mixin.CPlotsMixinPlugin",
-  "mixins": [
-  ],
-  "client": [
-  ],
-  "injectors": {
-    "defaultRequire": 1
-  }
-}
+{"required":true,"minVersion":"0.8","package":"com.ashley.cplots.mixin","compatibilityLevel":"JAVA_21","plugin":"com.ashley.cplots.mixin.CPlotsMixinPlugin","mixins":["CorpseNBTMixin","ServerLevelAccessor","EntitySectionManagerAccessor","FlowingFluidMixin","FluidInteractionMixin","DispenserBlockMixin","PistonBaseBlockAccessor","PistonStructureResolverMixin","CompoundContainerAccessor","HopperBlockEntityMixin","VanillaInventoryHooksInvoker","HopperInventoryHooksMixin","ThrownPotionMixin","AreaEffectCloudMixin","FireBlockMixin","LavaFireMixin","EndermanTakeBlockMixin","EndermanPlaceBlockMixin","BreakDoorGoalMixin","TaczBulletMixin","TaczExplosionFireMixin"],"injectors":{"defaultRequire":1}}
+
+
+

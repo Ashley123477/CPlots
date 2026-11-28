@@ -53,7 +53,7 @@ public class TeamCommands {
                 return Command.SINGLE_SUCCESS;
             }
 
-            if (RegionTeamHelper.getTeam(teamName) != null) {
+            if (!RegionTeam.nameAvailable(teamName, null)) {
                 sendError(player, "A team with that name already exists! Team names must be unique!");
                 return Command.SINGLE_SUCCESS;
             }
@@ -190,7 +190,10 @@ public class TeamCommands {
             }
 
             RegionTeam team = RegionTeamHelper.getTeam(player);
-            team.setName(teamName);
+            if (!team.tryRename(teamName)) {
+                CPlotsCommandBase.sendError(player, "A team with that name already exists! Team names must be unique!");
+                return Command.SINGLE_SUCCESS;
+            }
 
             CPlotsCommandBase.sendSuccess(player, "Your team's name is now: " + teamName);
             return Command.SINGLE_SUCCESS;

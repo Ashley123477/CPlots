@@ -1,10 +1,10 @@
 package com.ashley.cplots.block.entity;
 
-import com.ashley.ceconomynextgen.api.currency.network.CurrencyNetworkHelper;
-import com.ashley.ceconomynextgen.api.currency.network.ICurrencyNetwork;
-import com.ashley.ceconomynextgen.api.security.ISecuredBlock;
-import com.ashley.ceconomynextgen.api.security.SecurityProfile;
-import com.ashley.ceconomynextgen.block.entity.BankBlockEntity;
+import com.ashley.ceconomy.api.currency.network.CurrencyNetworkHelper;
+import com.ashley.ceconomy.api.currency.network.ICurrencyNetwork;
+import com.ashley.ceconomy.api.security.ISecuredBlock;
+import com.ashley.ceconomy.api.security.SecurityProfile;
+import com.ashley.ceconomy.block.entity.BankBlockEntity;
 import com.ashley.cplots.api.util.BlockEntityContainerBase;
 import com.ashley.cplots.api.util.RegionRuleSet;
 import com.ashley.cplots.api.util.helper.RegionTeamHelper;
@@ -17,8 +17,8 @@ import com.ashley.cplots.registry.BlockEntityRegistry;
 import com.ashley.cplots.screen.menu.RentAcceptorMenu;
 import com.ashley.cplots.team.RegionTeam;
 import com.ashley.cplots.team.RegionTeamMember;
-import com.calemi.ccore.api.general.Location;
-import com.calemi.ccore.api.general.helper.LogHelper;
+import com.ashley.cplots.api.Location;
+import com.ashley.cplots.api.helper.LogHelper;
 import dev.ftb.mods.ftblibrary.util.NetworkHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -49,33 +49,47 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
     public String residentTeamName = "";
     public String rentType = "";
 
-    public long systemTimeSeconds = System.nanoTime() / 1000000000;
+    public long systemTimeSeconds = System.currentTimeMillis() / 1000;
     public float maxRentHours = 1;
-    public long lastRentRefreshTimeSeconds = 0;
-    public long lastRentDepleteTimeSeconds = Integer.MAX_VALUE;
+    public long lastRentRefreshTimeSeconds = systemTimeSeconds - Integer.MAX_VALUE;
+    public long lastRentDepleteTimeSeconds = Long.MAX_VALUE;
     public long costToFillRentTime = 1;
+    public long rentExpirySeconds;
 
     public boolean isPlotReset = true;
     public boolean autoPlotReset = false;
     public long plotResetTimeSeconds = 60;
 
     public String fileKey = "";
+    private long definitionRevision = Long.MIN_VALUE;
+    private boolean registeredWithLedger;
 
     public RentAcceptorBlockEntity(BlockPos pos, BlockState state) {
         super(BlockEntityRegistry.RENT_ACCEPTOR.get(), pos, state);
         this.securityProfile = new SecurityProfile();
     }
 
+    @Override public void onLoad() {
+        super.onLoad();
+        com.ashley.cplots.persistence.PersistentPlots.loadRent(this);
+        registeredWithLedger = com.ashley.cplots.persistence.PersistentPlots.active() && !level.isClientSide;
+    }
+
+    @Override public void markUpdated() {
+        com.ashley.cplots.persistence.PersistentPlots.captureRent(this);
+        super.markUpdated();
+    }
+
     public void injectValuesFromFile() {
 
-        if (fileKey.isEmpty()) {
+        if (residentTeamID != null || !isPlotReset || fileKey.isEmpty()) {
             return;
         }
 
         PlotsFile.PlotEntry entry = PlotsFile.list.get(fileKey);
 
         if (entry == null) {
-            System.out.println("[" + CPlotsRef.MODNAME + "]: Could not find plot: " + fileKey + " in file!");
+            // Deleted definitions retain saved acceptor settings and protection.
             return;
         }
 
@@ -90,6 +104,11 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
 
     @Override
     public SecurityProfile getSecurityProfile() {
+        if (level != null && !level.isClientSide) {
+            var team = getResidentTeam();
+            securityProfile.setOwnerID(team == null ? null : team.getOwnerUUID());
+            securityProfile.setOwnerName(team == null ? "" : team.getName());
+        }
         return securityProfile;
     }
 
@@ -101,7 +120,7 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
         String[] splitName = residentTeamName.split("#");
         String teamName = splitName.length > 0 ? splitName[0] : residentTeamName;
 
-        RegionTeam regionTeam = RegionTeamsFile.getTeamByName(teamName);
+        RegionTeam regionTeam = getResidentTeam();
 
         if (regionTeam != null) {
             UUID ownerID = regionTeam.getMembers().stream()
@@ -114,19 +133,9 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
                 securityProfile.setOwnerID(ownerID);
                 securityProfile.setOwnerName(regionTeam.getName());
 
-                System.out.println("[DEBUG] Security profile set to team: " + regionTeam.getName() + " (" + ownerID + ")");
-
-                // Apply team-based security logic
-                for (RegionTeamMember member : regionTeam.getMembers()) {
-                    if (!member.getID().equals(ownerID)) {
-                        System.out.println("[DEBUG] Added team member access: " + member.getName());
-                        // Potentially add team members to access if logic exists
-                    }
-                }
             }
         } else {
             securityProfile.setOwner(player);
-            System.out.println("[DEBUG] No team found, applying individual security for: " + player.getName().getString());
         }
     }
 
@@ -135,24 +144,40 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
     }
 
     public void setResidentTeam(RegionTeam team) {
+        RegionTeam previous = getResidentTeam();
+        if (previous != null && previous != team) previous.removeRentAcceptorPosition(getLocation());
         residentTeamID = team.getId();
         residentTeamName = team.getName();
         isPlotReset = false;
+        getSecurityProfile();
+        team.addRentAcceptorPosition(this);
+        markUpdated();
     }
 
     public void clearResidentTeam() {
+        RegionTeam previous = getResidentTeam();
+        if (previous != null) previous.removeRentAcceptorPosition(getLocation());
         residentTeamName = "";
         residentTeamID = null;
         securityProfile.setOwnerID(null);
         securityProfile.setOwnerName("");
+        com.ashley.cplots.persistence.PersistentPlots.captureRent(this);
     }
 
     public void refreshSystemTimeSeconds() {
-        systemTimeSeconds = System.nanoTime() / 1000000000;
+        // Clients and detached NBT views retain the last synchronized logical clock.
+        // A local epoch clock cannot interpret deadlines adjusted by maintenance.
+        if (level == null || level.isClientSide) return;
+        systemTimeSeconds = com.ashley.cplots.persistence.PersistentPlots.active()
+                ? com.ashley.cplots.persistence.PersistentPlots.now() : System.currentTimeMillis() / 1000;
     }
 
     public float getMaxRentSeconds() {
-        return maxRentHours * 60 * 60;
+        return getMaxRentDurationSeconds();
+    }
+
+    public int getMaxRentDurationSeconds() {
+        return com.ashley.cplots.api.util.helper.RentDuration.seconds(maxRentHours);
     }
 
     public int getSecondsSinceRentRefresh() {
@@ -174,36 +199,35 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
 
 
     public int getRemainingRentSeconds() {
-
-        float remainingRentSeconds = getMaxRentSeconds() - getSecondsSinceRentRefresh();
-        remainingRentSeconds = Math.max(remainingRentSeconds, 0);
-
-        return Math.round(remainingRentSeconds); // Ensure correct float to int conversion
+        return (int)Math.min(Integer.MAX_VALUE, Math.max(0, rentExpirySeconds - systemTimeSeconds));
     }
 
     public long getCostToRefillRentTime() {
-
-        float valueF = ((float)getMaxRentSeconds() - (float)getRemainingRentSeconds()) * (float)costToFillRentTime / (float)getMaxRentSeconds();
-        long value = (long)valueF;
-
-        if (value == 0) {
-            return 1;
-        }
-
-        return value;
+        if (costToFillRentTime <= 0) return 0;
+        return com.ashley.cplots.api.util.helper.RentPrice.quote(
+                costToFillRentTime, getMaxRentDurationSeconds(), getRemainingRentSeconds());
     }
 
     public void addRentTime(int minutes) {
-        lastRentRefreshTimeSeconds += minutes * 60L;
+        if (residentTeamID == null) return;
+        rentExpirySeconds = Math.addExact(rentExpirySeconds, minutes * 60L);
+        markUpdated();
     }
 
     public void refillRentTime() {
+        refreshSystemTimeSeconds();
         lastRentRefreshTimeSeconds = systemTimeSeconds;
+        rentExpirySeconds = Math.addExact(systemTimeSeconds, getMaxRentDurationSeconds());
+        markUpdated();
     }
 
     public void emptyRentTime() {
+        refreshSystemTimeSeconds();
         lastRentRefreshTimeSeconds = systemTimeSeconds - Integer.MAX_VALUE;
         lastRentDepleteTimeSeconds = systemTimeSeconds;
+        rentExpirySeconds = systemTimeSeconds;
+        clearResidentTeam();
+        markUpdated();
     }
 
     public int getTimeUntilPlotReset() {
@@ -222,6 +246,14 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
 
     public static void tick(Level level, BlockPos pos, BlockState state, RentAcceptorBlockEntity rentAcceptor) {
 
+        if (level.isClientSide) return;
+        if (!rentAcceptor.registeredWithLedger) {
+            com.ashley.cplots.persistence.PersistentPlots.loadRent(rentAcceptor);
+            rentAcceptor.registeredWithLedger = com.ashley.cplots.persistence.PersistentPlots.active();
+        }
+        com.ashley.cplots.persistence.PersistentPlots.expireIfNeeded();
+        rentAcceptor.refreshSystemTimeSeconds();
+
         if (rentAcceptor.systemTimeSeconds == 0) {
             rentAcceptor.refreshSystemTimeSeconds();
             rentAcceptor.markUpdated();
@@ -229,7 +261,7 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
 
         if (rentAcceptor.getRemainingRentSeconds() > 0) {
 
-            rentAcceptor.lastRentDepleteTimeSeconds = Integer.MAX_VALUE;
+            rentAcceptor.lastRentDepleteTimeSeconds = Long.MAX_VALUE;
 
             if (!level.isClientSide()) {
 
@@ -242,18 +274,13 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
                 //LogHelper.log(CPlotsRef.MODNAME, "REMAINING: " + rentAcceptor.lastRentRefreshTimeSeconds);
                 //LogHelper.log(CPlotsRef.MODNAME, "MAX: " + rentAcceptor.systemTimeSeconds);
 
-                if (rentAcceptor.lastRentRefreshTimeSeconds > rentAcceptor.systemTimeSeconds) {
-                    rentAcceptor.refillRentTime();
-                    rentAcceptor.markUpdated();
-                    return;
-                }
             }
         }
 
         else if (rentAcceptor.residentTeamID != null) {
+            rentAcceptor.lastRentDepleteTimeSeconds = rentAcceptor.rentExpirySeconds;
             rentAcceptor.clearResidentTeam();
-            rentAcceptor.lastRentDepleteTimeSeconds = rentAcceptor.systemTimeSeconds;
-            rentAcceptor.markUpdated();
+            level.sendBlockUpdated(pos,state,state,3);
         }
 
         if (!level.isClientSide() && level.getGameTime() % 20 == 0) {
@@ -261,7 +288,7 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
             if (rentAcceptor.residentTeamID != null) {
 
                 RegionTeam team = RegionTeamHelper.getTeam(rentAcceptor.residentTeamID);
-                team.addRentAcceptorPosition(rentAcceptor);
+                if (team != null) team.addRentAcceptorPosition(rentAcceptor);
             }
         }
 
@@ -270,19 +297,21 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
             rentAcceptor.refreshSystemTimeSeconds();
             rentAcceptor.markUpdated();
 
-            if (rentAcceptor.dirtyDate != DirtyFile.dirtyDate) {
+            if (rentAcceptor.residentTeamID == null && rentAcceptor.isPlotReset && (rentAcceptor.definitionRevision != PlotsFile.revision || rentAcceptor.dirtyDate != DirtyFile.dirtyDate)) {
+                rentAcceptor.definitionRevision = PlotsFile.revision;
                 rentAcceptor.dirtyDate = DirtyFile.dirtyDate;
                 rentAcceptor.injectValuesFromFile();
             }
 
-            if (rentAcceptor.autoPlotReset && rentAcceptor.getResidentTeam() == null && !rentAcceptor.isPlotReset) {
+            if (!com.ashley.cplots.persistence.PersistentPlots.ledger().paused && rentAcceptor.autoPlotReset && rentAcceptor.getResidentTeam() == null && !rentAcceptor.isPlotReset) {
 
                 if (rentAcceptor.getSecondsSinceRentDeplete() >= rentAcceptor.plotResetTimeSeconds) {
 
                     if (rentAcceptor.regionProtector != null) {
 
-                        if (rentAcceptor.regionProtector.loadPlot((ServerLevel) rentAcceptor.level)) {
+                        if (rentAcceptor.regionProtector.loadPlotAutomatically((ServerLevel) rentAcceptor.level)) {
                             rentAcceptor.isPlotReset = true;
+                            rentAcceptor.markUpdated();
                         }
                     }
                 }
@@ -300,7 +329,7 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
     }
 
     public BankBlockEntity getBank() {
-        BankBlockEntity bank = (BankBlockEntity) CurrencyNetworkHelper.getConnectedBankWithMostCurrency(getLocation());
+        BankBlockEntity bank = (BankBlockEntity) CurrencyNetworkHelper.getConnectedBankWithMostCurrency(new com.ashley.ceconomy.api.location.Location(level, worldPosition));
         if (bank == null) bankLocation = null;
         return bank;
     }
@@ -322,12 +351,21 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int containerID, Inventory playerInv, Player player) {
+        // Vanilla spectator interaction opens this provider without our position payload.
+        // Returning no menu prevents a screen packet and safely denies transactions.
+        if (player.isSpectator()) return null;
         return new RentAcceptorMenu(containerID, playerInv, this);
     }
 
     @Override
-    public void load(CompoundTag tag) {
-        super.load(tag);
+    public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries) {
+        refreshSystemTimeSeconds();
+        return super.getUpdateTag(registries);
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
 
         regionRuleSetOverride.loadFromNBT(tag);
 
@@ -337,7 +375,7 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
             securityProfile.readFromNBT(tag.getCompound("SecurityProfile"));
         }
 
-        if (tag.hasUUID("ResidentTeam")) residentTeamID = tag.getUUID("ResidentTeam");
+        residentTeamID = tag.hasUUID("ResidentTeam") ? tag.getUUID("ResidentTeam") : null;
         residentTeamName = tag.getString("ResidentTeamName");
         rentType = tag.contains("RentType") ? tag.getString("RentType") : "";
 
@@ -345,6 +383,10 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
         maxRentHours = tag.getFloat("MaxRentTime");
         lastRentRefreshTimeSeconds = tag.getLong("LastRentRefreshTime");
         lastRentDepleteTimeSeconds = tag.getLong("LastRentDepleteTime");
+        // Epoch saves remain readable. Obsolete nanoTime clocks are deliberately not recovered.
+        rentExpirySeconds = tag.contains("RentExpirySeconds") ? tag.getLong("RentExpirySeconds")
+                : tag.getInt("ClockVersion") == 1 ? lastRentRefreshTimeSeconds + (long)Math.ceil(getMaxRentSeconds()) : 0;
+        refreshSystemTimeSeconds();
         costToFillRentTime = tag.getLong("CostToFillRentTime");
 
         isPlotReset = tag.getBoolean("IsPlotReset");
@@ -355,8 +397,8 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
+    protected void saveAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
 
         regionRuleSetOverride.saveToNBT(tag);
 
@@ -371,6 +413,8 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
         tag.putString("RentType", rentType);
 
         tag.putLong("SystemTime", systemTimeSeconds);
+        tag.putInt("ClockVersion", 2);
+        tag.putLong("RentExpirySeconds", rentExpirySeconds);
         tag.putFloat("MaxRentTime", maxRentHours);
         tag.putLong("LastRentRefreshTime", lastRentRefreshTimeSeconds);
         tag.putLong("LastRentDepleteTime", lastRentDepleteTimeSeconds);
@@ -383,3 +427,5 @@ public class RentAcceptorBlockEntity extends BlockEntityContainerBase implements
         tag.putString("FileKey", fileKey);
     }
 }
+
+

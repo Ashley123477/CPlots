@@ -8,13 +8,13 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 @OnlyIn(Dist.CLIENT)
 public class MineGeneratorScreen extends AbstractContainerScreen<MineGeneratorMenu> {
 
-    private static final ResourceLocation TEXTURE = new ResourceLocation(CPlotsRef.MOD_ID, "textures/gui/mine_generator.png");
+    private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(CPlotsRef.MOD_ID, "textures/gui/mine_generator.png");
 
     public MineGeneratorScreen(MineGeneratorMenu menu, Inventory playerInv, Component title) {
         super(menu, playerInv, title);
@@ -48,11 +48,10 @@ public class MineGeneratorScreen extends AbstractContainerScreen<MineGeneratorMe
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         // Render the background and the container
-        this.renderBackground(guiGraphics);
+        this.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
         super.render(guiGraphics, mouseX, mouseY, partialTick);
 
         // Render tooltips, if any
         this.renderTooltip(guiGraphics, mouseX, mouseY);
     }
 }
-
